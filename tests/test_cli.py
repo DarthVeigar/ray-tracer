@@ -1,0 +1,114 @@
+"""Tests for command-line rendering options."""
+
+from pathlib import Path
+
+import pytest
+from PIL import Image as PillowImage
+
+from ray_tracer.cli import main
+
+
+def test_cli_accepts_exact_height(tmp_path: Path) -> None:
+    """An explicit height produces the requested dimensions."""
+    destination = tmp_path / "exact.png"
+
+    main(
+        [
+            "--output",
+            str(destination),
+            "--width",
+            "16",
+            "--height",
+            "7",
+            "--quiet",
+        ]
+    )
+
+    with PillowImage.open(destination) as image:
+        assert image.size == (16, 7)
+
+
+def test_cli_accepts_colon_aspect_ratio(tmp_path: Path) -> None:
+    """A colon-separated aspect ratio derives the image height."""
+    destination = tmp_path / "ratio.png"
+
+    main(
+        [
+            "--output",
+            str(destination),
+            "--width",
+            "16",
+            "--aspect-ratio",
+            "16:9",
+            "--quiet",
+        ]
+    )
+
+    with PillowImage.open(destination) as image:
+        assert image.size == (16, 9)
+
+
+def test_cli_combines_height_and_aspect_ratio(tmp_path: Path) -> None:
+    """Height and aspect ratio derive the image width."""
+    destination = tmp_path / "height-ratio.png"
+
+    main(
+        [
+            "--output",
+            str(destination),
+            "--height",
+            "9",
+            "--aspect-ratio",
+            "16:9",
+            "--quiet",
+        ]
+    )
+
+    with PillowImage.open(destination) as image:
+        assert image.size == (16, 9)
+
+
+def test_cli_rejects_all_three_dimension_inputs() -> None:
+    """Width, height, and ratio together over-specify the image."""
+    with pytest.raises(SystemExit) as error:
+        main(["--width", "160", "--height", "90", "--aspect-ratio", "16:9"])
+
+    assert error.value.code == 2
+
+
+def test_cli_rejects_stdout_destination() -> None:
+    """Every render must target a PNG or PPM file."""
+    with pytest.raises(SystemExit) as error:
+        main(["--output", "-"])
+
+    assert error.value.code == 2
+
+
+def test_cli_rejects_zero_samples_per_pixel() -> None:
+    """Every pixel requires at least one ray sample."""
+    with pytest.raises(SystemExit) as error:
+        main(["--samples-per-pixel", "0"])
+
+    assert error.value.code == 2
+
+
+def test_cli_seed_reproduces_random_samples(tmp_path: Path) -> None:
+    """The same seed produces the same antialiased image."""
+    first_destination = tmp_path / "first.png"
+    second_destination = tmp_path / "second.png"
+    options = [
+        "--width",
+        "8",
+        "--height",
+        "4",
+        "--samples-per-pixel",
+        "4",
+        "--seed",
+        "42",
+        "--quiet",
+    ]
+
+    main(["--output", str(first_destination), *options])
+    main(["--output", str(second_destination), *options])
+
+    assert first_destination.read_bytes() == second_destination.read_bytes()

@@ -1,0 +1,58 @@
+[project]
+name = "ray-tracer"
+version = "0.1.0"
+description = "An idiomatic Python implementation of Ray Tracing in One Weekend"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pillow>=12.3.0",
+    "tqdm>=4.69.0",
+]
+
+[project.scripts]
+ray-tracer = "ray_tracer.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest",
+    "ruff",
+    "types-tqdm>=4.69.0.20260724",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ray_tracer"]
+
+[tool.mypy]
+files = ["src", "tests", "main.py"]
+strict = true
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # Conflicts with the formatter.
+    "CPY001", # A learning project does not need a copyright banner per file.
+    "D203",   # Conflicts with D211.
+    "D213",   # Conflicts with D212.
+    "INP001", # Tests do not need to be an importable package.
+    "TC001",  # Runtime imports keep type annotations introspectable.
+    "TC003",  # Runtime imports keep type annotations introspectable.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "PLR2004", # Literal values make the mathematical examples easier to read.
+    "S101",    # Pytest uses plain assertions.
+]

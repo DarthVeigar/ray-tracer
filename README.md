@@ -1,0 +1,65 @@
+# Ray tracer
+
+An idiomatic, typed Python implementation of [*Ray Tracing in One Weekend*][book].
+
+## Run it
+
+This project uses [uv](https://docs.astral.sh/uv/):
+
+```console
+uv sync
+uv run ray-tracer
+```
+
+This creates `image.png` at 400×225 pixels. The output extension selects either
+the Pillow PNG encoder or the plain-text PPM encoder:
+
+```console
+uv run ray-tracer --output wide.png --width 800 --aspect-ratio 16:9
+uv run ray-tracer --output exact.ppm --width 800 --height 600
+uv run ray-tracer --output portrait.png --height 600 --aspect-ratio 3:4
+```
+
+Any two of `--width`, `--height`, and `--aspect-ratio` determine the image;
+supplying all three is rejected as over-specified. Missing values fall back to
+a width of 400 and a 16:9 ratio. Aspect ratios accept colon notation such as
+`16:9` or a decimal such as `1.7778`. Use `--quiet` to hide the tqdm progress
+bar. Rendering uses 10 samples per pixel by default:
+
+```console
+uv run ray-tracer --samples-per-pixel 100
+uv run ray-tracer --samples-per-pixel 1  # Original point sampling
+uv run ray-tracer --samples-per-pixel 100 --seed 42
+```
+
+Multiple samples use uniform stochastic supersampling over each pixel. Their
+colors are averaged with a box filter to soften aliased edges. Pass `--seed`
+to reproduce the same random samples in later renders.
+
+## Development
+
+```console
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy
+uv run pytest
+```
+
+The implementation deliberately adapts the C++ design to Python:
+
+- immutable data classes represent vectors and rays;
+- arithmetic operators make the geometry read like its equations;
+- `Shape.intersect` returns `Intersection | None` instead of mutating an output
+  parameter;
+- `Intersection.from_outward_normal` constructs a complete, valid result and
+  orients its normal against the incoming ray;
+- the abstract `Shape` base class leaves room for later geometry types;
+- a world is an ordinary sequence of shapes, with the rendering pipeline
+  selecting the nearest intersection;
+- rendering produces a format-independent `FrameBuffer`, which can be encoded
+  as PPM or PNG without coupling file formats to camera geometry;
+- `Camera` owns projection geometry and primary-ray construction, while the
+  rendering module owns image iteration, progress, coloring, and framebuffer
+  construction.
+
+[book]: https://raytracing.github.io/books/RayTracingInOneWeekend.html#surfacenormalsandmultipleobjects/frontfacesversusbackfaces

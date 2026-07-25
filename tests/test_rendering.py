@@ -1,0 +1,82 @@
+"""Tests for rendering camera rays into images."""
+
+import math
+
+import pytest
+
+from ray_tracer.camera import Camera
+from ray_tracer.color import to_rgb8
+from ray_tracer.interval import Interval
+from ray_tracer.ray import Ray
+from ray_tracer.rendering import (
+    nearest_intersection,
+    ray_color,
+    render,
+    seed_random,
+)
+from ray_tracer.sphere import Sphere
+from ray_tracer.vec3 import Point3, Vec3
+
+
+def test_render_returns_complete_framebuffer() -> None:
+    """A render has the right dimensions, pixel count, and component range."""
+    camera = Camera(image_width=8, image_height=4)
+    sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5)
+
+    framebuffer = render(camera, [sphere])
+
+    assert framebuffer.width == 8
+    assert framebuffer.height == 4
+    assert len(framebuffer.pixels) == 8 * 4
+    components = [component for pixel in framebuffer.pixels for component in pixel]
+    assert all(0 <= component <= 255 for component in components)
+
+
+def test_nearest_intersection_selects_closest_shape() -> None:
+    """The front sphere wins where two sphere silhouettes overlap."""
+    ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.4, 0.0, -1.0))
+    near_sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5)
+    far_sphere = Sphere(Point3(1.1, 0.0, -1.5), 0.5)
+    ray_interval = Interval(0.0, math.inf)
+
+    intersection = nearest_intersection(
+        ray,
+        [far_sphere, near_sphere],
+        ray_interval,
+    )
+    near_intersection = near_sphere.intersect(ray, ray_interval)
+    far_intersection = far_sphere.intersect(ray, ray_interval)
+
+    assert near_intersection is not None
+    assert far_intersection is not None
+    assert intersection == near_intersection
+
+
+def test_one_sample_uses_pixel_center() -> None:
+    """One sample preserves the original point-sampling demonstration."""
+    camera = Camera(image_width=1, image_height=1)
+    expected = to_rgb8(ray_color(camera.ray_through_pixel(0, 0), []))
+
+    framebuffer = render(camera, [], samples_per_pixel=1)
+
+    assert framebuffer.pixels == (expected,)
+
+
+def test_seed_reproduces_multiple_samples() -> None:
+    """A seed makes stochastic supersampling reproducible."""
+    camera = Camera(image_width=1, image_height=1)
+    seed_random(42)
+    first_render = render(camera, [], samples_per_pixel=4)
+
+    seed_random(42)
+    second_render = render(camera, [], samples_per_pixel=4)
+
+    assert first_render == second_render
+
+
+def test_render_requires_at_least_one_sample() -> None:
+    """A pixel cannot be rendered from an empty sample set."""
+    camera = Camera(image_width=1, image_height=1)
+
+    with pytest.raises(ValueError, match="samples_per_pixel"):
+        render(camera, [], samples_per_pixel=0)
