@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from random import Random
 
 from tqdm import tqdm
 
@@ -13,17 +12,15 @@ from ray_tracer.color import Color, Pixel, to_rgb8
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
+from ray_tracer.sampling import random_generator, random_hemisphere_direction
 from ray_tracer.shape import Intersection, Shape
 
+_BLACK = Color(0.0, 0.0, 0.0)
 _WHITE = Color(1.0, 1.0, 1.0)
 _SKY_BLUE = Color(0.5, 0.7, 1.0)
-_VISIBLE_RAY_INTERVAL = Interval(0.0, math.inf)
-_RANDOM_GENERATOR = Random()  # noqa: S311
 
-
-def seed_random(seed: int | None) -> None:
-    """Seed the shared sampling generator, using system entropy for ``None``."""
-    _RANDOM_GENERATOR.seed(seed)
+# Ignore near-zero hits caused by rounding when a ray starts on a surface.
+_RAY_INTERVAL = Interval(0.001, math.inf)
 
 
 def nearest_intersection(
@@ -48,11 +45,27 @@ def nearest_intersection(
     return closest
 
 
-def ray_color(ray: Ray, world: Sequence[Shape]) -> Color:
-    """Visualize surface normals, falling back to a blue sky gradient."""
-    intersection = nearest_intersection(ray, world, _VISIBLE_RAY_INTERVAL)
+def ray_color(
+    ray: Ray,
+    world: Sequence[Shape],
+    remaining_depth: int,
+) -> Color:
+    """Trace a ray recursively, returning the light it gathers."""
+    if remaining_depth <= 0:
+        return _BLACK
+
+    intersection = nearest_intersection(ray, world, _RAY_INTERVAL)
     if intersection is not None:
-        return 0.5 * (intersection.normal + _WHITE)
+        scatter_direction = random_hemisphere_direction(intersection.normal)
+        scattered_ray = Ray(
+            source=intersection.point,
+            direction=scatter_direction,
+        )
+        return 0.5 * ray_color(
+            scattered_ray,
+            world,
+            remaining_depth - 1,
+        )
 
     unit_direction = ray.direction.normalized()
     blend = 0.5 * (unit_direction.y + 1.0)
@@ -65,12 +78,17 @@ def _pixel_color(
     pixel: tuple[int, int],
     *,
     samples_per_pixel: int,
+    max_depth: int,
 ) -> Color:
     column, row = pixel
 
     if samples_per_pixel == 1:
         # Point sampling traces one ray through the pixel center.
-        return ray_color(camera.ray_through_pixel(column, row), world)
+        return ray_color(
+            camera.ray_through_pixel(column, row),
+            world,
+            max_depth,
+        )
 
     color_sum = Color(0.0, 0.0, 0.0)
 
@@ -79,10 +97,10 @@ def _pixel_color(
         ray = camera.ray_through_pixel(
             column,
             row,
-            offset_u=_RANDOM_GENERATOR.random() - 0.5,
-            offset_v=_RANDOM_GENERATOR.random() - 0.5,
+            offset_u=random_generator.random() - 0.5,
+            offset_v=random_generator.random() - 0.5,
         )
-        color_sum += ray_color(ray, world)
+        color_sum += ray_color(ray, world, max_depth)
 
     return color_sum / samples_per_pixel
 
@@ -92,11 +110,15 @@ def render(
     world: Sequence[Shape],
     *,
     samples_per_pixel: int = 1,
+    max_depth: int = 50,
     show_progress: bool = False,
 ) -> FrameBuffer:
     """Render shapes from a camera into an in-memory framebuffer."""
     if samples_per_pixel < 1:
         msg = "samples_per_pixel must be at least 1"
+        raise ValueError(msg)
+    if max_depth < 1:
+        msg = "max_depth must be at least 1"
         raise ValueError(msg)
 
     pixels: list[Pixel] = []
@@ -115,6 +137,7 @@ def render(
                 world,
                 (column, row),
                 samples_per_pixel=samples_per_pixel,
+                max_depth=max_depth,
             )
             pixels.append(to_rgb8(color))
 

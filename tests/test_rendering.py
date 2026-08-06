@@ -5,17 +5,29 @@ import math
 import pytest
 
 from ray_tracer.camera import Camera
-from ray_tracer.color import to_rgb8
+from ray_tracer.color import Color, to_rgb8
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
-from ray_tracer.rendering import (
-    nearest_intersection,
-    ray_color,
-    render,
-    seed_random,
-)
+from ray_tracer.rendering import nearest_intersection, ray_color, render
+from ray_tracer.sampling import random_generator
+from ray_tracer.shape import Intersection, Shape
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3, Vec3
+
+
+class IntervalSpy(Shape):
+    """A shape that records the interval used to query it."""
+
+    interval: Interval | None = None
+
+    def intersect(
+        self,
+        _ray: Ray,
+        ray_interval: Interval,
+    ) -> Intersection | None:
+        """Record the interval and report no intersection."""
+        self.interval = ray_interval
+        return None
 
 
 def test_render_returns_complete_framebuffer() -> None:
@@ -55,7 +67,7 @@ def test_nearest_intersection_selects_closest_shape() -> None:
 def test_one_sample_uses_pixel_center() -> None:
     """One sample preserves the original point-sampling demonstration."""
     camera = Camera(image_width=1, image_height=1)
-    expected = to_rgb8(ray_color(camera.ray_through_pixel(0, 0), []))
+    expected = to_rgb8(ray_color(camera.ray_through_pixel(0, 0), [], 50))
 
     framebuffer = render(camera, [], samples_per_pixel=1)
 
@@ -65,10 +77,10 @@ def test_one_sample_uses_pixel_center() -> None:
 def test_seed_reproduces_multiple_samples() -> None:
     """A seed makes stochastic supersampling reproducible."""
     camera = Camera(image_width=1, image_height=1)
-    seed_random(42)
+    random_generator.seed(42)
     first_render = render(camera, [], samples_per_pixel=4)
 
-    seed_random(42)
+    random_generator.seed(42)
     second_render = render(camera, [], samples_per_pixel=4)
 
     assert first_render == second_render
@@ -80,3 +92,29 @@ def test_render_requires_at_least_one_sample() -> None:
 
     with pytest.raises(ValueError, match="samples_per_pixel"):
         render(camera, [], samples_per_pixel=0)
+
+
+def test_ray_color_stops_at_depth_limit() -> None:
+    """A depleted ray contributes no additional light."""
+    ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+
+    assert ray_color(ray, [], remaining_depth=0) == Color(0.0, 0.0, 0.0)
+
+
+def test_ray_color_ignores_hits_close_to_ray_source() -> None:
+    """The ray interval excludes rounding artifacts that cause shadow acne."""
+    shape = IntervalSpy()
+    ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+
+    ray_color(ray, [shape], remaining_depth=1)
+
+    assert shape.interval is not None
+    assert shape.interval.lower == pytest.approx(0.001)
+
+
+def test_render_requires_positive_max_depth() -> None:
+    """Rendering requires capacity for at least one ray."""
+    camera = Camera(image_width=1, image_height=1)
+
+    with pytest.raises(ValueError, match="max_depth"):
+        render(camera, [], max_depth=0)

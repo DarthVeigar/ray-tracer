@@ -29,12 +29,16 @@ bar. Rendering uses 10 samples per pixel by default:
 ```console
 uv run ray-tracer --samples-per-pixel 100
 uv run ray-tracer --samples-per-pixel 1  # Original point sampling
-uv run ray-tracer --samples-per-pixel 100 --seed 42
+uv run ray-tracer --samples-per-pixel 100 --max-depth 50 --seed 42
 ```
 
 Multiple samples use uniform stochastic supersampling over each pixel. Their
 colors are averaged with a box filter to soften aliased edges. Pass `--seed`
 to reproduce the same random samples in later renders.
+
+Surfaces scatter rays uniformly over the outward hemisphere and retain half
+their incoming light at every bounce. `--max-depth` limits recursive bounces,
+while near-zero intersections are ignored to prevent shadow acne.
 
 ## Development
 

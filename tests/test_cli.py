@@ -92,6 +92,14 @@ def test_cli_rejects_zero_samples_per_pixel() -> None:
     assert error.value.code == 2
 
 
+def test_cli_rejects_zero_max_depth() -> None:
+    """Recursive rendering requires at least one permitted ray."""
+    with pytest.raises(SystemExit) as error:
+        main(["--max-depth", "0"])
+
+    assert error.value.code == 2
+
+
 def test_cli_seed_reproduces_random_samples(tmp_path: Path) -> None:
     """The same seed produces the same antialiased image."""
     first_destination = tmp_path / "first.png"

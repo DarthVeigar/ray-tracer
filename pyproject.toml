@@ -52,6 +52,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"src/ray_tracer/sampling.py" = [
+    "S311", # Seedable pseudorandomness is intentional for image sampling.
+]
 "tests/**" = [
     "PLR2004", # Literal values make the mathematical examples easier to read.
     "S101",    # Pytest uses plain assertions.

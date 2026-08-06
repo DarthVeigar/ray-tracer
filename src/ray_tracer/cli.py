@@ -9,13 +9,15 @@ from pathlib import Path
 
 from ray_tracer.camera import Camera
 from ray_tracer.framebuffer import FrameBuffer
-from ray_tracer.rendering import render, seed_random
+from ray_tracer.rendering import render
+from ray_tracer.sampling import random_generator
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3
 
 _DEFAULT_WIDTH = 400
 _DEFAULT_ASPECT_RATIO = 16.0 / 9.0
 _DEFAULT_SAMPLES_PER_PIXEL = 10
+_DEFAULT_MAX_DEPTH = 10
 
 
 def _positive_integer(value: str) -> int:
@@ -50,7 +52,7 @@ def _aspect_ratio(value: str) -> float:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Render a sphere whose RGB color visualizes its surface normal.",
+        description="Render diffuse spheres against a sky gradient.",
     )
     parser.add_argument(
         "-o",
@@ -87,6 +89,12 @@ def _parser() -> argparse.ArgumentParser:
             "rays sampled per pixel; use 1 for point sampling "
             f"(default: {_DEFAULT_SAMPLES_PER_PIXEL})"
         ),
+    )
+    parser.add_argument(
+        "--max-depth",
+        type=_positive_integer,
+        default=_DEFAULT_MAX_DEPTH,
+        help=f"maximum scattered-ray depth (default: {_DEFAULT_MAX_DEPTH})",
     )
     parser.add_argument(
         "--seed",
@@ -142,7 +150,7 @@ def _camera(
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Render the normal-shaded sphere."""
+    """Render the diffuse sphere scene."""
     parser = _parser()
     args = parser.parse_args(argv)
     if (
@@ -164,11 +172,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         Sphere(center=Point3(0.0, -100.5, -1.0), radius=100.0),
     ]
 
-    seed_random(args.seed)
+    random_generator.seed(args.seed)
     framebuffer = render(
         camera,
         world=world,
         samples_per_pixel=args.samples_per_pixel,
+        max_depth=args.max_depth,
         show_progress=not args.quiet,
     )
     _save(framebuffer, args.output)
