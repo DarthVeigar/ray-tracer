@@ -51,6 +51,9 @@ ignore = [
     "TC003",  # Runtime imports keep type annotations introspectable.
 ]
 
+[tool.ruff.lint.pylint]
+max-args = 6
+
 [tool.ruff.lint.per-file-ignores]
 "src/ray_tracer/sampling.py" = [
     "S311", # Seedable pseudorandomness is intentional for image sampling.

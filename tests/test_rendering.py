@@ -8,7 +8,14 @@ from ray_tracer.camera import Camera
 from ray_tracer.color import Color, to_rgb8
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
-from ray_tracer.rendering import nearest_intersection, ray_color, render
+from ray_tracer.rendering import (
+    lambertian_diffuse_direction,
+    nearest_intersection,
+    ray_color,
+    render,
+    specular_reflection_direction,
+    uniform_diffuse_direction,
+)
 from ray_tracer.sampling import random_generator
 from ray_tracer.shape import Intersection, Shape
 from ray_tracer.sphere import Sphere
@@ -69,7 +76,11 @@ def test_one_sample_uses_pixel_center() -> None:
     camera = Camera(image_width=1, image_height=1)
     expected = to_rgb8(ray_color(camera.ray_through_pixel(0, 0), [], 50))
 
-    framebuffer = render(camera, [], samples_per_pixel=1)
+    framebuffer = render(
+        camera,
+        [],
+        samples_per_pixel=1,
+    )
 
     assert framebuffer.pixels == (expected,)
 
@@ -118,3 +129,38 @@ def test_render_requires_positive_max_depth() -> None:
 
     with pytest.raises(ValueError, match="max_depth"):
         render(camera, [], max_depth=0)
+
+
+def test_uniform_diffuse_direction_is_on_outward_unit_hemisphere() -> None:
+    """Uniform diffuse reflection returns outward unit directions."""
+    random_generator.seed(42)
+    incoming = Vec3(0.0, -1.0, 0.0)
+    normal = Vec3(0.0, 1.0, 0.0)
+
+    directions = [uniform_diffuse_direction(incoming, normal) for _ in range(100)]
+
+    assert all(direction.norm() == pytest.approx(1.0) for direction in directions)
+    assert all(direction @ normal >= 0.0 for direction in directions)
+
+
+def test_lambertian_direction_is_on_outward_hemisphere() -> None:
+    """Lambertian reflection returns cosine-weighted outward directions."""
+    random_generator.seed(42)
+    incoming = Vec3(0.0, -1.0, 0.0)
+    normal = Vec3(0.0, 1.0, 0.0)
+
+    directions = [lambertian_diffuse_direction(incoming, normal) for _ in range(100)]
+
+    assert all(direction @ normal >= 0.0 for direction in directions)
+
+
+def test_specular_reflection_preserves_incident_angle() -> None:
+    """A perfect reflection keeps its tangent part and flips its normal part."""
+    incoming = Vec3(1.0, -1.0, 0.0)
+    normal = Vec3(0.0, 1.0, 0.0)
+
+    outgoing = specular_reflection_direction(incoming, normal)
+
+    assert outgoing == Vec3(1.0, 1.0, 0.0)
+    assert outgoing.norm() == pytest.approx(incoming.norm())
+    assert outgoing @ normal == pytest.approx(-(incoming @ normal))

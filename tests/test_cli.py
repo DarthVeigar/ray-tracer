@@ -8,6 +8,37 @@ from PIL import Image as PillowImage
 from ray_tracer.cli import main
 
 
+@pytest.mark.parametrize("reflection", ["uniform", "lambertian", "specular"])
+def test_cli_accepts_reflection_strategy(
+    tmp_path: Path,
+    reflection: str,
+) -> None:
+    """Every named reflection strategy can render an image."""
+    destination = tmp_path / f"{reflection}.png"
+
+    main(
+        [
+            "--output",
+            str(destination),
+            "--width",
+            "4",
+            "--height",
+            "2",
+            "--samples-per-pixel",
+            "1",
+            "--max-depth",
+            "2",
+            "--reflection",
+            reflection,
+            "--seed",
+            "42",
+            "--quiet",
+        ]
+    )
+
+    assert destination.is_file()
+
+
 def test_cli_accepts_exact_height(tmp_path: Path) -> None:
     """An explicit height produces the requested dimensions."""
     destination = tmp_path / "exact.png"

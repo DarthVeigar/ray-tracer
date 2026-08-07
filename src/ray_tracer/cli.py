@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ray_tracer.camera import Camera
 from ray_tracer.framebuffer import FrameBuffer
-from ray_tracer.rendering import render
+from ray_tracer.rendering import ReflectionModel, render
 from ray_tracer.sampling import random_generator
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3
@@ -97,6 +97,13 @@ def _parser() -> argparse.ArgumentParser:
         help=f"maximum scattered-ray depth (default: {_DEFAULT_MAX_DEPTH})",
     )
     parser.add_argument(
+        "--reflection",
+        type=ReflectionModel,
+        choices=ReflectionModel,
+        default=ReflectionModel.LAMBERTIAN,
+        help="surface reflection model (default: lambertian)",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         help="random seed for reproducible sampling",
@@ -179,5 +186,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         samples_per_pixel=args.samples_per_pixel,
         max_depth=args.max_depth,
         show_progress=not args.quiet,
+        reflection_model=args.reflection,
     )
     _save(framebuffer, args.output)
