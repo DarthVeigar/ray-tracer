@@ -87,6 +87,8 @@ The implementation deliberately adapts the C++ design to Python:
   selecting the nearest intersection;
 - rendering produces a format-independent `FrameBuffer`, which can be encoded
   as PPM or PNG without coupling file formats to camera geometry;
+- a frozen `RenderSettings` groups the sampling, tracing, and encoding options
+  into one validated value instead of threading each through every call;
 - `Camera` owns projection geometry and primary-ray construction, while the
   rendering module owns image iteration, progress, coloring, and framebuffer
   construction.

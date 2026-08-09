@@ -9,6 +9,7 @@ from ray_tracer.color import Color, ColorEncoding, to_rgb8
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
 from ray_tracer.rendering import (
+    RenderSettings,
     lambertian_diffuse_direction,
     nearest_intersection,
     ray_color,
@@ -76,11 +77,7 @@ def test_one_sample_uses_pixel_center() -> None:
     camera = Camera(image_width=1, image_height=1)
     expected = to_rgb8(ray_color(camera.ray_through_pixel(0, 0), [], 50))
 
-    framebuffer = render(
-        camera,
-        [],
-        samples_per_pixel=1,
-    )
+    framebuffer = render(camera, [], RenderSettings(samples_per_pixel=1))
 
     assert framebuffer.pixels == (expected,)
 
@@ -89,8 +86,8 @@ def test_render_applies_the_selected_color_encoding() -> None:
     """Encoding linear light for a display brightens every non-black pixel."""
     camera = Camera(image_width=8, image_height=4)
 
-    linear = render(camera, [], color_encoding=ColorEncoding.LINEAR)
-    encoded = render(camera, [], color_encoding=ColorEncoding.SRGB)
+    linear = render(camera, [], RenderSettings(color_encoding=ColorEncoding.LINEAR))
+    encoded = render(camera, [], RenderSettings(color_encoding=ColorEncoding.SRGB))
 
     pairs = list(zip(linear.pixels, encoded.pixels, strict=True))
     assert all(
@@ -114,8 +111,10 @@ def test_render_encodes_after_averaging_samples() -> None:
     framebuffer = render(
         camera,
         [],
-        samples_per_pixel=samples_per_pixel,
-        color_encoding=ColorEncoding.GAMMA_2,
+        RenderSettings(
+            samples_per_pixel=samples_per_pixel,
+            color_encoding=ColorEncoding.GAMMA_2,
+        ),
     )
 
     # Replay the same samples, averaging in linear light before encoding once.
@@ -138,20 +137,18 @@ def test_seed_reproduces_multiple_samples() -> None:
     """A seed makes stochastic supersampling reproducible."""
     camera = Camera(image_width=1, image_height=1)
     random_generator.seed(42)
-    first_render = render(camera, [], samples_per_pixel=4)
+    first_render = render(camera, [], RenderSettings(samples_per_pixel=4))
 
     random_generator.seed(42)
-    second_render = render(camera, [], samples_per_pixel=4)
+    second_render = render(camera, [], RenderSettings(samples_per_pixel=4))
 
     assert first_render == second_render
 
 
-def test_render_requires_at_least_one_sample() -> None:
+def test_settings_require_at_least_one_sample() -> None:
     """A pixel cannot be rendered from an empty sample set."""
-    camera = Camera(image_width=1, image_height=1)
-
     with pytest.raises(ValueError, match="samples_per_pixel"):
-        render(camera, [], samples_per_pixel=0)
+        RenderSettings(samples_per_pixel=0)
 
 
 def test_ray_color_stops_at_depth_limit() -> None:
@@ -172,12 +169,18 @@ def test_ray_color_ignores_hits_close_to_ray_source() -> None:
     assert shape.interval.lower == pytest.approx(0.001)
 
 
-def test_render_requires_positive_max_depth() -> None:
+def test_settings_require_positive_max_depth() -> None:
     """Rendering requires capacity for at least one ray."""
-    camera = Camera(image_width=1, image_height=1)
-
     with pytest.raises(ValueError, match="max_depth"):
-        render(camera, [], max_depth=0)
+        RenderSettings(max_depth=0)
+
+
+def test_settings_are_immutable() -> None:
+    """Settings cannot drift midway through a render."""
+    settings = RenderSettings()
+
+    with pytest.raises(AttributeError):
+        settings.samples_per_pixel = 4  # type: ignore[misc]
 
 
 def test_uniform_diffuse_direction_is_on_outward_unit_hemisphere() -> None:

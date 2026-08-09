@@ -10,7 +10,7 @@ from pathlib import Path
 from ray_tracer.camera import Camera
 from ray_tracer.color import ColorEncoding
 from ray_tracer.framebuffer import FrameBuffer
-from ray_tracer.rendering import ReflectionModel, render
+from ray_tracer.rendering import ReflectionModel, RenderSettings, render
 from ray_tracer.sampling import random_generator
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3
@@ -190,11 +190,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     random_generator.seed(args.seed)
     framebuffer = render(
         camera,
-        world=world,
-        samples_per_pixel=args.samples_per_pixel,
-        max_depth=args.max_depth,
+        world,
+        RenderSettings(
+            samples_per_pixel=args.samples_per_pixel,
+            max_depth=args.max_depth,
+            reflection_model=args.reflection,
+            color_encoding=args.color_encoding,
+        ),
         show_progress=not args.quiet,
-        reflection_model=args.reflection,
-        color_encoding=args.color_encoding,
     )
     _save(framebuffer, args.output)

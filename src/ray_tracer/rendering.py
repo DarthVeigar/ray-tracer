@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 
 from tqdm import tqdm
@@ -29,6 +30,27 @@ class ReflectionModel(StrEnum):
     LAMBERTIAN = "lambertian"
     SPECULAR = "specular"
 
+
+@dataclass(frozen=True)
+class RenderSettings:
+    """How a scene is sampled, traced, and encoded for output."""
+
+    samples_per_pixel: int = 1
+    max_depth: int = 50
+    reflection_model: ReflectionModel = ReflectionModel.LAMBERTIAN
+    color_encoding: ColorEncoding = ColorEncoding.SRGB
+
+    def __post_init__(self) -> None:
+        """Validate the sampling and recursion limits."""
+        if self.samples_per_pixel < 1:
+            msg = "samples_per_pixel must be at least 1"
+            raise ValueError(msg)
+        if self.max_depth < 1:
+            msg = "max_depth must be at least 1"
+            raise ValueError(msg)
+
+
+_DEFAULT_SETTINGS = RenderSettings()
 
 _BLACK = Color(0.0, 0.0, 0.0)
 _WHITE = Color(1.0, 1.0, 1.0)
@@ -148,26 +170,25 @@ def _pixel_color(
     camera: Camera,
     world: Sequence[Shape],
     pixel: tuple[int, int],
-    *,
-    samples_per_pixel: int,
-    max_depth: int,
-    reflection_model: ReflectionModel,
+    settings: RenderSettings,
 ) -> Color:
+    # Sampling reads only the light-transport settings: the result stays linear
+    # so that the caller can average and encode it.
     column, row = pixel
 
-    if samples_per_pixel == 1:
+    if settings.samples_per_pixel == 1:
         # Point sampling traces one ray through the pixel center.
         return ray_color(
             camera.ray_through_pixel(column, row),
             world,
-            max_depth,
-            reflection_model,
+            settings.max_depth,
+            settings.reflection_model,
         )
 
     color_sum = Color(0.0, 0.0, 0.0)
 
     # Uniform stochastic supersampling averages random rays over a pixel box.
-    for _ in range(samples_per_pixel):
+    for _ in range(settings.samples_per_pixel):
         ray = camera.ray_through_pixel(
             column,
             row,
@@ -177,31 +198,21 @@ def _pixel_color(
         color_sum += ray_color(
             ray,
             world,
-            max_depth,
-            reflection_model,
+            settings.max_depth,
+            settings.reflection_model,
         )
 
-    return color_sum / samples_per_pixel
+    return color_sum / settings.samples_per_pixel
 
 
 def render(
     camera: Camera,
     world: Sequence[Shape],
+    settings: RenderSettings = _DEFAULT_SETTINGS,
     *,
-    samples_per_pixel: int = 1,
-    max_depth: int = 50,
     show_progress: bool = False,
-    reflection_model: ReflectionModel = ReflectionModel.LAMBERTIAN,
-    color_encoding: ColorEncoding = ColorEncoding.SRGB,
 ) -> FrameBuffer:
     """Render shapes from a camera into an in-memory framebuffer."""
-    if samples_per_pixel < 1:
-        msg = "samples_per_pixel must be at least 1"
-        raise ValueError(msg)
-    if max_depth < 1:
-        msg = "max_depth must be at least 1"
-        raise ValueError(msg)
-
     pixels: list[Pixel] = []
     rows = tqdm(
         range(camera.image_height),
@@ -213,16 +224,9 @@ def render(
 
     for row in rows:
         for column in range(camera.image_width):
-            color = _pixel_color(
-                camera,
-                world,
-                (column, row),
-                samples_per_pixel=samples_per_pixel,
-                max_depth=max_depth,
-                reflection_model=reflection_model,
-            )
+            color = _pixel_color(camera, world, (column, row), settings)
             # Encode once, after sampling has averaged linear radiance.
-            pixels.append(to_rgb8(color, color_encoding))
+            pixels.append(to_rgb8(color, settings.color_encoding))
 
     return FrameBuffer(
         width=camera.image_width,
