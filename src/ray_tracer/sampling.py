@@ -27,6 +27,17 @@ def random_unit_direction() -> Vec3:
             return candidate / math.sqrt(norm_squared)
 
 
+def random_disk_offset(radius_u: Vec3, radius_v: Vec3) -> Vec3:
+    """Return a random offset inside the disk two radius vectors span."""
+    while True:
+        u = 2.0 * random_generator.random() - 1.0
+        v = 2.0 * random_generator.random() - 1.0
+
+        # Rejecting the square's corners keeps the disk uniformly covered.
+        if u * u + v * v < 1.0:
+            return u * radius_u + v * radius_v
+
+
 def random_hemisphere_direction(normal: Vec3) -> Vec3:
     """Return a uniform unit direction on the side selected by the normal."""
     direction = random_unit_direction()

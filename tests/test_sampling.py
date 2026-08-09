@@ -3,6 +3,7 @@
 import pytest
 
 from ray_tracer.sampling import (
+    random_disk_offset,
     random_generator,
     random_hemisphere_direction,
     random_unit_direction,
@@ -27,6 +28,19 @@ def test_random_direction_stays_on_selected_hemisphere() -> None:
     directions = [random_hemisphere_direction(normal) for _ in range(100)]
 
     assert all(direction @ normal >= 0.0 for direction in directions)
+
+
+def test_random_disk_offset_fills_the_disk_its_radii_span() -> None:
+    """Offsets stay inside the disk and lie flat in its plane."""
+    random_generator.seed(42)
+    radius_u = Vec3(2.0, 0.0, 0.0)
+    radius_v = Vec3(0.0, 0.0, 2.0)
+
+    offsets = [random_disk_offset(radius_u, radius_v) for _ in range(200)]
+
+    assert all(offset.norm() < 2.0 for offset in offsets)
+    assert all(offset.y == pytest.approx(0.0) for offset in offsets)
+    assert max(offset.norm() for offset in offsets) > 1.0
 
 
 def test_seed_reproduces_random_directions() -> None:
