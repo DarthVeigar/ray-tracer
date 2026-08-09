@@ -7,11 +7,16 @@ import math
 from collections.abc import Sequence
 from pathlib import Path
 
-from ray_tracer.camera import Camera
+from ray_tracer.camera import Camera, View
 from ray_tracer.color import Color, ColorEncoding
 from ray_tracer.constants import DEFAULT_ASPECT_RATIO, DEFAULT_IMAGE_WIDTH
 from ray_tracer.framebuffer import FrameBuffer
-from ray_tracer.material import LambertianDiffuse, Metal
+from ray_tracer.material import (
+    Dielectric,
+    Glossy,
+    LambertianDiffuse,
+    UniformDiffuse,
+)
 from ray_tracer.rendering import RenderSettings, render
 from ray_tracer.sampling import random_generator
 from ray_tracer.shape import Shape
@@ -54,7 +59,7 @@ def _aspect_ratio(value: str) -> float:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Render matte and metal spheres against a sky gradient.",
+        description="Render a scene of matte, glossy, and glass spheres.",
     )
     parser.add_argument(
         "-o",
@@ -99,6 +104,11 @@ def _parser() -> argparse.ArgumentParser:
         help=f"maximum scattered-ray depth (default: {_DEFAULT_MAX_DEPTH})",
     )
     parser.add_argument(
+        "--pinhole",
+        action="store_true",
+        help="close the lens to a pinhole, disabling depth of field",
+    )
+    parser.add_argument(
         "--color-encoding",
         type=ColorEncoding,
         choices=ColorEncoding,
@@ -136,29 +146,63 @@ def _save(framebuffer: FrameBuffer, destination: str) -> None:
 
 
 def _get_world() -> list[Shape]:
-    """Build the book's metal-sphere scene."""
-    return [
-        Sphere(
-            center=Point3(0.0, -100.5, -1.0),
-            radius=100.0,
-            material=LambertianDiffuse(Color(0.8, 0.8, 0.0)),
-        ),
-        Sphere(
-            center=Point3(0.0, 0.0, -1.2),
-            radius=0.5,
-            material=LambertianDiffuse(Color(0.1, 0.2, 0.5)),
-        ),
-        Sphere(
-            center=Point3(-1.0, 0.0, -1.0),
-            radius=0.5,
-            material=Metal(Color(0.8, 0.8, 0.8), 0.3),
-        ),
-        Sphere(
-            center=Point3(1.0, 0.0, -1.0),
-            radius=0.5,
-            material=Metal(Color(0.8, 0.6, 0.2), 1.0),
-        ),
+    """Build a scene showcasing every material."""
+    stone = LambertianDiffuse(Color(0.35, 0.35, 0.36))
+    crimson = LambertianDiffuse(Color(0.75, 0.12, 0.15))
+    teal = UniformDiffuse(Color(0.10, 0.55, 0.50))
+    silver = Glossy(Color(0.95, 0.95, 0.95), smoothness=1.0)
+    gold = Glossy(Color(0.90, 0.72, 0.28), smoothness=0.6)
+    copper = Color(0.85, 0.45, 0.25)
+
+    world: list[Shape] = [
+        Sphere(Point3(0.0, -100.5, 0.0), 100.0, stone),
+        # Mostly out of frame; they give the mirrors something to reflect.
+        Sphere(Point3(-5.4, 0.9, 0.8), 1.4, LambertianDiffuse(Color(0.85, 0.35, 0.1))),
+        Sphere(Point3(5.4, 0.9, 0.8), 1.4, LambertianDiffuse(Color(0.15, 0.3, 0.8))),
     ]
+
+    # Back row: saturated mattes beside mirrors that pick their colours up.
+    world += [
+        Sphere(Point3(-2.55, 0.0, -2.4), 0.5, crimson),
+        Sphere(Point3(-0.85, 0.0, -2.4), 0.5, silver),
+        Sphere(Point3(0.85, 0.0, -2.4), 0.5, gold),
+        Sphere(Point3(2.55, 0.0, -2.4), 0.5, teal),
+    ]
+
+    # Middle row: water, glass, a hollow glass shell, then diamond. The shell's
+    # inner sphere holds air's index relative to the glass around it.
+    world += [
+        Sphere(Point3(-1.95, 0.0, 0.1), 0.5, Dielectric(1.33)),
+        Sphere(Point3(-0.65, 0.0, 0.1), 0.5, Dielectric(1.5)),
+        Sphere(Point3(0.65, 0.0, 0.1), 0.5, Dielectric(1.5)),
+        Sphere(Point3(0.65, 0.0, 0.1), 0.38, Dielectric(1.0 / 1.5)),
+        Sphere(Point3(1.95, 0.0, 0.1), 0.5, Dielectric(2.42)),
+    ]
+
+    # Front row: one albedo swept from fully matte to a perfect mirror.
+    world += [
+        Sphere(
+            Point3(-2.6 + 1.3 * step, 0.0, 2.4),
+            0.5,
+            Glossy(copper, smoothness=0.25 * step),
+        )
+        for step in range(5)
+    ]
+
+    return world
+
+
+def _get_view(*, pinhole: bool = False) -> View:
+    """Look down on the scene from the front, narrow enough to stay undistorted."""
+    return View(
+        look_from=Point3(0.0, 4.4, 9.2),
+        look_at=Point3(0.0, 0.0, -0.2),
+        vertical_fov=30.0,
+        # Hold the glass row sharp and let the rows either side of it soften,
+        # gently enough that the smoothness ramp in front stays readable.
+        lens_radius=0.0 if pinhole else 0.2,
+        focus_distance=10.1,
+    )
 
 
 def _camera(
@@ -166,21 +210,29 @@ def _camera(
     image_width: int | None,
     image_height: int | None,
     aspect_ratio: float | None,
+    pinhole: bool,
 ) -> Camera:
+    view = _get_view(pinhole=pinhole)
     if image_width is not None and image_height is not None:
-        return Camera(image_width=image_width, image_height=image_height)
+        return Camera(
+            image_width=image_width,
+            image_height=image_height,
+            view=view,
+        )
 
     resolved_ratio = aspect_ratio if aspect_ratio is not None else DEFAULT_ASPECT_RATIO
     if image_height is not None:
         return Camera.from_height_and_aspect_ratio(
             image_height=image_height,
             aspect_ratio=resolved_ratio,
+            view=view,
         )
 
     resolved_width = image_width if image_width is not None else DEFAULT_IMAGE_WIDTH
     return Camera.from_width_and_aspect_ratio(
         image_width=resolved_width,
         aspect_ratio=resolved_ratio,
+        view=view,
     )
 
 
@@ -199,6 +251,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         image_width=args.width,
         image_height=args.height,
         aspect_ratio=args.aspect_ratio,
+        pinhole=args.pinhole,
     )
 
     random_generator.seed(args.seed)

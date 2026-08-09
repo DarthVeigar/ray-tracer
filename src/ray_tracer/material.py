@@ -7,6 +7,7 @@ the fraction of each color channel that survives. Returning ``None`` from
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -14,18 +15,54 @@ from typing import TYPE_CHECKING
 from ray_tracer.color import Color
 from ray_tracer.constants import MIN_NORM_SQUARED
 from ray_tracer.ray import Ray
-from ray_tracer.sampling import random_hemisphere_direction, random_unit_direction
+from ray_tracer.sampling import (
+    random_generator,
+    random_hemisphere_direction,
+    random_unit_direction,
+)
 from ray_tracer.vec3 import Vec3
 
 if TYPE_CHECKING:  # Materials and intersections refer to each other.
     from ray_tracer.shape import Intersection
 
-_MAX_FUZZ = 1.0
+_MAX_SMOOTHNESS = 1.0
+
+# Clear surfaces bend light without dimming it; tinting glass by depth
+# would need volumetric absorption.
+_CLEAR = Color(1.0, 1.0, 1.0)
 
 
 def reflect(direction: Vec3, normal: Vec3) -> Vec3:
     """Mirror a direction about a surface normal."""
     return direction - 2.0 * (direction @ normal) * normal
+
+
+def refract(direction: Vec3, normal: Vec3, index_ratio: float) -> Vec3:
+    """Bend a unit direction crossing between media, following Snell's law.
+
+    Args:
+        direction: The unit direction arriving at the surface.
+        normal: The unit surface normal, oriented against ``direction``.
+        index_ratio: The incoming refractive index over the outgoing one.
+
+    Returns:
+        The unit direction continuing on the far side of the surface.
+
+    """
+    cos_theta = min(-direction @ normal, 1.0)
+
+    # Snell's law fixes the component across the normal; the one along it
+    # is whatever keeps the result a unit vector.
+    perpendicular = index_ratio * (direction + cos_theta * normal)
+    parallel = -math.sqrt(abs(1.0 - perpendicular.norm_squared())) * normal
+    return perpendicular + parallel
+
+
+def schlick_reflectance(cos_theta: float, index_ratio: float) -> float:
+    """Approximate the fraction of light a clear surface reflects."""
+    # Reflectance at head-on incidence, rising to 1 at grazing angles.
+    straight_on = ((1.0 - index_ratio) / (1.0 + index_ratio)) ** 2
+    return straight_on + (1.0 - straight_on) * (1.0 - cos_theta) ** 5
 
 
 @dataclass(frozen=True)
@@ -54,8 +91,8 @@ class LambertianDiffuse(Material):
         """Scatter around the normal, favouring directions close to it."""
         del incoming
 
-        # Centering the random unit sphere on the normal keeps rays outward and
-        # makes directions near the normal more likely than grazing directions.
+        # Centering the random sphere on the normal keeps rays outward and
+        # favours directions near the normal over grazing ones.
         direction = intersection.normal + random_unit_direction()
         if direction.norm_squared() <= MIN_NORM_SQUARED:
             direction = intersection.normal
@@ -86,32 +123,91 @@ class UniformDiffuse(Material):
 
 
 @dataclass(frozen=True)
-class Metal(Material):
-    """A mirror whose reflection blurs as ``fuzz`` grows."""
+class Glossy(Material):
+    """A surface blending between matte scattering and mirror reflection.
 
+    ``smoothness`` of 0 scatters exactly as ``LambertianDiffuse`` does, and 1
+    reflects as a perfect mirror. Values between mix the two directions, which
+    is an artistic control rather than a physically derived one.
+    """
+
+    # TODO: Phong's specular exponent would add shininess as a highlight falloff.
+    # TODO: Disney's principled BRDF squares roughness so the ramp reads linear.
     albedo: Color
-    fuzz: float = 0.0
+    smoothness: float = 0.0
 
     def __post_init__(self) -> None:
-        """Validate the fuzz radius."""
-        if not 0.0 <= self.fuzz <= _MAX_FUZZ:
-            msg = f"fuzz must be in the range [0, {_MAX_FUZZ}]"
+        """Validate the smoothness."""
+        if not 0.0 <= self.smoothness <= _MAX_SMOOTHNESS:
+            msg = f"smoothness must be in the range [0, {_MAX_SMOOTHNESS}]"
             raise ValueError(msg)
 
     def scatter(self, incoming: Ray, intersection: Intersection) -> Scatter | None:
-        """Reflect about the normal, perturbed by the fuzz radius."""
-        reflected = reflect(incoming.direction, intersection.normal)
+        """Interpolate between the matte and mirror directions."""
+        mirror = reflect(incoming.direction, intersection.normal).normalized()
 
-        # Normalizing first makes the fuzz radius independent of ray length.
-        direction = reflected.normalized() + self.fuzz * random_unit_direction()
+        matte = intersection.normal + random_unit_direction()
+        if matte.norm_squared() <= MIN_NORM_SQUARED:
+            matte = intersection.normal
+
+        # Both ends are unit length, so the blend sweeps evenly between them.
+        direction = (
+            self.smoothness * mirror + (1.0 - self.smoothness) * matte.normalized()
+        )
         if direction.norm_squared() <= MIN_NORM_SQUARED:
-            return None
-
-        # Fuzz can push a reflection below the surface, which absorbs it.
-        if direction @ intersection.normal <= 0.0:
             return None
 
         return Scatter(
             ray=Ray(source=intersection.point, direction=direction),
             attenuation=self.albedo,
+        )
+
+
+@dataclass(frozen=True)
+class Dielectric(Material):
+    """A clear surface such as glass, which refracts and partly reflects.
+
+    ``refraction_index`` is measured *relative to whatever encloses the
+    surface*, not to a vacuum. Glass in air is ``1.5``, while a bubble of air
+    inside that glass is ``1.0 / 1.5``.
+    """
+
+    refraction_index: float
+
+    def __post_init__(self) -> None:
+        """Validate the refractive index."""
+        if self.refraction_index <= 0.0:
+            msg = "refraction_index must be positive"
+            raise ValueError(msg)
+
+    def scatter(self, incoming: Ray, intersection: Intersection) -> Scatter | None:
+        """Refract through the surface, or reflect when refraction cannot."""
+        # Entering divides by the index; leaving multiplies by it again.
+        index_ratio = (
+            1.0 / self.refraction_index
+            if intersection.front_face
+            else self.refraction_index
+        )
+
+        # Snell's law is stated for unit directions, but camera rays are not.
+        direction = incoming.direction.normalized()
+        cos_theta = min(-direction @ intersection.normal, 1.0)
+        sin_theta = math.sqrt(1.0 - cos_theta * cos_theta)
+
+        # Past the critical angle Snell's law has no solution and everything
+        # reflects; below it, Schlick's share decides which branch to sample.
+        beyond_critical_angle = index_ratio * sin_theta > 1.0
+        reflects = (
+            schlick_reflectance(cos_theta, index_ratio) > random_generator.random()
+        )
+
+        scattered = (
+            reflect(direction, intersection.normal)
+            if beyond_critical_angle or reflects
+            else refract(direction, intersection.normal, index_ratio)
+        )
+
+        return Scatter(
+            ray=Ray(source=intersection.point, direction=scattered),
+            attenuation=_CLEAR,
         )

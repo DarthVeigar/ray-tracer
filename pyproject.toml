@@ -46,6 +46,9 @@ ignore = [
     "CPY001", # A learning project does not need a copyright banner per file.
     "D203",   # Conflicts with D211.
     "D213",   # Conflicts with D212.
+    "FIX002", # TODOs point at later book sections, not outstanding work.
+    "TD002",  # A single-author learning project needs no TODO attribution.
+    "TD003",  # There is no issue tracker to link TODOs to.
     "INP001", # Tests do not need to be an importable package.
     "TC001",  # Runtime imports keep type annotations introspectable.
     "TC003",  # Runtime imports keep type annotations introspectable.

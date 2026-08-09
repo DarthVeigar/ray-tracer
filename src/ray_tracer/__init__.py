@@ -1,16 +1,19 @@
 """Core types for the ray tracer."""
 
-from ray_tracer.camera import Camera
+from ray_tracer.camera import Camera, View
 from ray_tracer.color import Color, ColorEncoding, Pixel, to_rgb8
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.interval import Interval
 from ray_tracer.material import (
+    Dielectric,
+    Glossy,
     LambertianDiffuse,
     Material,
-    Metal,
     Scatter,
     UniformDiffuse,
     reflect,
+    refract,
+    schlick_reflectance,
 )
 from ray_tracer.ray import Ray
 from ray_tracer.rendering import RenderSettings, ray_color, render, sky_color
@@ -22,12 +25,13 @@ __all__ = [
     "Camera",
     "Color",
     "ColorEncoding",
+    "Dielectric",
     "FrameBuffer",
+    "Glossy",
     "Intersection",
     "Interval",
     "LambertianDiffuse",
     "Material",
-    "Metal",
     "Pixel",
     "Point3",
     "Ray",
@@ -37,9 +41,12 @@ __all__ = [
     "Sphere",
     "UniformDiffuse",
     "Vec3",
+    "View",
     "ray_color",
     "reflect",
+    "refract",
     "render",
+    "schlick_reflectance",
     "sky_color",
     "to_rgb8",
 ]

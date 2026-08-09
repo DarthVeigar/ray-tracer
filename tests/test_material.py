@@ -1,14 +1,19 @@
 """Tests for how surface materials scatter incoming light."""
 
+import math
+
 import pytest
 
 from ray_tracer.color import Color
 from ray_tracer.material import (
+    Dielectric,
+    Glossy,
     LambertianDiffuse,
     Material,
-    Metal,
     UniformDiffuse,
     reflect,
+    refract,
+    schlick_reflectance,
 )
 from ray_tracer.ray import Ray
 from ray_tracer.sampling import random_generator
@@ -17,6 +22,7 @@ from ray_tracer.vec3 import Point3, Vec3
 
 _ALBEDO = Color(0.8, 0.6, 0.2)
 _UPWARD = Vec3(0.0, 1.0, 0.0)
+_GLASS_INDEX = 1.5
 
 
 def _intersection(material: Material, ray: Ray) -> Intersection:
@@ -28,6 +34,19 @@ def _intersection(material: Material, ray: Ray) -> Intersection:
         outward_normal=_UPWARD,
         material=material,
     )
+
+
+def _direction_at(angle_from_normal: float, *, downward: bool) -> Vec3:
+    """Return a unit direction that many radians off the vertical axis."""
+    vertical = math.cos(angle_from_normal)
+    if downward:
+        vertical = -vertical
+    return Vec3(math.sin(angle_from_normal), vertical, 0.0)
+
+
+def _sine_from_normal(direction: Vec3, normal: Vec3) -> float:
+    """Return the sine of the angle between a unit direction and a normal."""
+    return (direction - (direction @ normal) * normal).norm()
 
 
 def test_reflect_preserves_incident_angle() -> None:
@@ -77,12 +96,27 @@ def test_diffuse_materials_attenuate_by_albedo(
     assert scatter.ray.source == Point3(0.0, 0.0, 0.0)
 
 
-def test_polished_metal_reflects_like_a_mirror() -> None:
-    """Zero fuzz reproduces an exact mirror reflection."""
-    metal = Metal(_ALBEDO)
+def test_a_mirror_reflects_deterministically() -> None:
+    """Full smoothness leaves no randomness, so every ray departs alike."""
+    random_generator.seed(42)
+    mirror = Glossy(_ALBEDO, smoothness=1.0)
+    incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    intersection = _intersection(mirror, incoming)
+
+    scatters = [mirror.scatter(incoming, intersection) for _ in range(20)]
+    directions = {scatter.ray.direction for scatter in scatters if scatter is not None}
+
+    assert all(scatter is not None for scatter in scatters)
+    assert len(directions) == 1
+
+
+def test_full_smoothness_matches_a_mirror() -> None:
+    """Smoothness of 1 discards the matte term entirely."""
+    random_generator.seed(42)
+    glossy = Glossy(_ALBEDO, smoothness=1.0)
     incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
 
-    scatter = metal.scatter(incoming, _intersection(metal, incoming))
+    scatter = glossy.scatter(incoming, _intersection(glossy, incoming))
 
     assert scatter is not None
     assert scatter.attenuation == _ALBEDO
@@ -91,52 +125,180 @@ def test_polished_metal_reflects_like_a_mirror() -> None:
     )
 
 
-def test_fuzz_spreads_reflections_around_the_mirror_direction() -> None:
-    """Fuzz perturbs the reflection without collapsing it to one direction."""
-    random_generator.seed(42)
-    polished = Metal(_ALBEDO)
-    fuzzy = Metal(_ALBEDO, fuzz=0.5)
+def test_zero_smoothness_scatters_like_lambertian() -> None:
+    """Smoothness of 0 reproduces the matte lobe, seed for seed."""
     incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    matte = LambertianDiffuse(_ALBEDO)
+    glossy = Glossy(_ALBEDO, smoothness=0.0)
 
-    mirror = polished.scatter(incoming, _intersection(polished, incoming))
-    scatters = [
-        fuzzy.scatter(incoming, _intersection(fuzzy, incoming)) for _ in range(50)
-    ]
-    directions = {scatter.ray.direction for scatter in scatters if scatter is not None}
+    random_generator.seed(7)
+    expected = matte.scatter(incoming, _intersection(matte, incoming))
+    random_generator.seed(7)
+    actual = glossy.scatter(incoming, _intersection(glossy, incoming))
 
-    assert mirror is not None
-    assert len(directions) > 1
+    assert expected is not None
+    assert actual is not None
 
-    # Each fuzzy direction sits on a sphere of radius `fuzz` around the mirror.
-    assert all(
-        (direction - mirror.ray.direction).norm() == pytest.approx(0.5)
-        for direction in directions
+    # Glossy normalizes the matte lobe, so compare directions not lengths.
+    assert tuple(actual.ray.direction) == pytest.approx(
+        tuple(expected.ray.direction.normalized())
     )
 
 
-def test_fuzz_below_the_surface_absorbs_the_ray() -> None:
-    """A grazing reflection scattered into the surface is absorbed."""
+def test_smoothness_moves_scattering_towards_the_mirror() -> None:
+    """Raising smoothness tightens the spread around the mirror direction."""
     random_generator.seed(42)
-    metal = Metal(_ALBEDO, fuzz=1.0)
+    incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    mirror = Vec3(1.0, 1.0, 0.0).normalized()
 
-    # A near-grazing ray leaves the mirror direction barely above the surface,
-    # so the fuzz sphere reaches below it about half the time.
-    incoming = Ray(Point3(-1.0, 0.01, 0.0), Vec3(1.0, -0.01, 0.0))
-    scatters = [
-        metal.scatter(incoming, _intersection(metal, incoming)) for _ in range(100)
-    ]
+    def mean_deviation(smoothness: float) -> float:
+        material = Glossy(_ALBEDO, smoothness=smoothness)
+        intersection = _intersection(material, incoming)
+        scatters = [material.scatter(incoming, intersection) for _ in range(200)]
+        deviations = [
+            (scatter.ray.direction.normalized() - mirror).norm()
+            for scatter in scatters
+            if scatter is not None
+        ]
+        return sum(deviations) / len(deviations)
 
-    assert any(scatter is None for scatter in scatters)
-    assert any(scatter is not None for scatter in scatters)
-    assert all(
-        scatter.ray.direction @ _UPWARD > 0.0
-        for scatter in scatters
-        if scatter is not None
+    assert mean_deviation(0.0) > mean_deviation(0.5) > mean_deviation(1.0)
+    assert mean_deviation(1.0) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("smoothness", [-0.1, 1.1])
+def test_glossy_rejects_smoothness_outside_the_unit_range(
+    smoothness: float,
+) -> None:
+    """Smoothness is a blend weight, so it cannot leave [0, 1]."""
+    with pytest.raises(ValueError, match="smoothness"):
+        Glossy(_ALBEDO, smoothness=smoothness)
+
+
+@pytest.mark.parametrize("angle_degrees", [15.0, 30.0, 45.0, 60.0])
+def test_refract_obeys_snells_law(angle_degrees: float) -> None:
+    """The sines of the two angles stay in proportion to the index ratio."""
+    index_ratio = 1.0 / _GLASS_INDEX
+    incoming = _direction_at(math.radians(angle_degrees), downward=True)
+
+    refracted = refract(incoming, _UPWARD, index_ratio)
+
+    assert refracted.norm() == pytest.approx(1.0)
+    assert _sine_from_normal(refracted, _UPWARD) == pytest.approx(
+        index_ratio * _sine_from_normal(incoming, _UPWARD)
     )
 
 
-@pytest.mark.parametrize("fuzz", [-0.1, 1.1])
-def test_metal_rejects_fuzz_outside_the_unit_range(fuzz: float) -> None:
-    """Fuzz is a radius on the unit sphere, so it cannot leave [0, 1]."""
-    with pytest.raises(ValueError, match="fuzz"):
-        Metal(_ALBEDO, fuzz=fuzz)
+def test_refract_bends_towards_the_normal_entering_denser_glass() -> None:
+    """Light slowing down turns to travel closer to the surface normal."""
+    incoming = _direction_at(math.radians(45.0), downward=True)
+
+    refracted = refract(incoming, _UPWARD, 1.0 / _GLASS_INDEX)
+
+    assert _sine_from_normal(refracted, _UPWARD) < _sine_from_normal(incoming, _UPWARD)
+
+
+def test_refract_leaves_a_head_on_ray_undeviated() -> None:
+    """A ray arriving along the normal crosses without bending."""
+    incoming = Vec3(0.0, -1.0, 0.0)
+
+    refracted = refract(incoming, _UPWARD, 1.0 / _GLASS_INDEX)
+
+    assert tuple(refracted) == pytest.approx(tuple(incoming))
+
+
+def test_schlick_reaches_total_reflection_at_grazing_angles() -> None:
+    """Reflectance rises from a small head-on value to 1 along the surface."""
+    index_ratio = 1.0 / _GLASS_INDEX
+    head_on = schlick_reflectance(1.0, index_ratio)
+    grazing = schlick_reflectance(0.0, index_ratio)
+
+    assert head_on == pytest.approx(0.04, abs=0.005)
+    assert grazing == pytest.approx(1.0)
+    assert head_on < schlick_reflectance(0.5, index_ratio) < grazing
+
+
+def test_dielectric_passes_every_channel_through() -> None:
+    """Clear glass bends light without dimming or tinting it."""
+    random_generator.seed(42)
+    glass = Dielectric(_GLASS_INDEX)
+    incoming = Ray(Point3(0.0, 1.0, 0.0), Vec3(0.0, -1.0, 0.0))
+
+    scatter = glass.scatter(incoming, _intersection(glass, incoming))
+
+    assert scatter is not None
+    assert scatter.attenuation == Color(1.0, 1.0, 1.0)
+
+
+def test_dielectric_refracts_a_head_on_ray_into_the_surface() -> None:
+    """Entering glass straight on continues straight on."""
+    random_generator.seed(42)
+    glass = Dielectric(_GLASS_INDEX)
+    incoming = Ray(Point3(0.0, 1.0, 0.0), Vec3(0.0, -1.0, 0.0))
+
+    scatter = glass.scatter(incoming, _intersection(glass, incoming))
+
+    assert scatter is not None
+    assert tuple(scatter.ray.direction) == pytest.approx((0.0, -1.0, 0.0))
+
+
+def test_dielectric_reflects_beyond_the_critical_angle() -> None:
+    """A steep enough ray leaving glass cannot escape, so it mirrors back."""
+    random_generator.seed(42)
+    glass = Dielectric(_GLASS_INDEX)
+
+    # 60 degrees from inside glass exceeds the roughly 42 degree critical angle.
+    direction = _direction_at(math.radians(60.0), downward=False)
+    incoming = Ray(Point3(0.0, -1.0, 0.0), direction)
+    intersection = _intersection(glass, incoming)
+
+    scatter = glass.scatter(incoming, intersection)
+
+    assert not intersection.front_face
+    assert scatter is not None
+    assert tuple(scatter.ray.direction) == pytest.approx(
+        tuple(reflect(direction, intersection.normal))
+    )
+
+
+def test_dielectric_below_the_critical_angle_can_still_escape() -> None:
+    """A shallow ray leaving glass refracts at least some of the time."""
+    random_generator.seed(42)
+    glass = Dielectric(_GLASS_INDEX)
+
+    # 20 degrees is well inside the critical angle, so Schlick alone decides.
+    direction = _direction_at(math.radians(20.0), downward=False)
+    incoming = Ray(Point3(0.0, -1.0, 0.0), direction)
+    intersection = _intersection(glass, incoming)
+
+    scatters = [glass.scatter(incoming, intersection) for _ in range(100)]
+    escaped = [
+        scatter
+        for scatter in scatters
+        if scatter is not None and scatter.ray.direction.y > 0.0
+    ]
+
+    assert len(escaped) > 0
+
+
+def test_air_bubble_inverts_the_index_of_the_glass_around_it() -> None:
+    """A bubble entered from glass bends light exactly as glass exited to air."""
+    bubble = Dielectric(1.0 / _GLASS_INDEX)
+    direction = _direction_at(math.radians(20.0), downward=True)
+    entering_bubble = Ray(Point3(0.0, 1.0, 0.0), direction)
+
+    # Entering the bubble is a glass-to-air crossing, so it uses the ratio 1.5.
+    refracted = refract(direction, _UPWARD, _GLASS_INDEX)
+
+    assert bubble.refraction_index == pytest.approx(1.0 / _GLASS_INDEX)
+    assert _intersection(bubble, entering_bubble).front_face
+    assert _sine_from_normal(refracted, _UPWARD) == pytest.approx(
+        _GLASS_INDEX * _sine_from_normal(direction, _UPWARD)
+    )
+
+
+@pytest.mark.parametrize("index", [0.0, -1.5])
+def test_dielectric_rejects_a_non_positive_index(index: float) -> None:
+    """A refractive index is a ratio of speeds, so it must be positive."""
+    with pytest.raises(ValueError, match="refraction_index"):
+        Dielectric(index)

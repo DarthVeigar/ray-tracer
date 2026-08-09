@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from PIL import Image as PillowImage
 
-from ray_tracer.cli import main
+from ray_tracer.cli import _get_view, main
 
 
 def test_cli_renders_the_scene(tmp_path: Path) -> None:
@@ -66,6 +66,36 @@ def test_cli_rejects_unknown_color_encoding() -> None:
         main(["--color-encoding", "rec709"])
 
     assert error.value.code == 2
+
+
+def test_pinhole_closes_the_lens() -> None:
+    """The pinhole flag removes the scene camera's depth of field."""
+    assert _get_view().lens_radius > 0.0
+    assert _get_view(pinhole=True).lens_radius == 0.0
+
+
+def test_cli_renders_through_a_pinhole(tmp_path: Path) -> None:
+    """A pinhole render produces a different image from the default lens."""
+    blurred = tmp_path / "blurred.png"
+    sharp = tmp_path / "sharp.png"
+    options = [
+        "--width",
+        "24",
+        "--height",
+        "14",
+        "--samples-per-pixel",
+        "4",
+        "--max-depth",
+        "3",
+        "--seed",
+        "42",
+        "--quiet",
+    ]
+
+    main(["--output", str(blurred), *options])
+    main(["--output", str(sharp), "--pinhole", *options])
+
+    assert blurred.read_bytes() != sharp.read_bytes()
 
 
 def test_cli_accepts_exact_height(tmp_path: Path) -> None:
