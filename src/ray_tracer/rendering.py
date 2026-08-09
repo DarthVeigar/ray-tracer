@@ -9,7 +9,7 @@ from enum import StrEnum
 from tqdm import tqdm
 
 from ray_tracer.camera import Camera
-from ray_tracer.color import Color, Pixel, to_rgb8
+from ray_tracer.color import Color, ColorEncoding, Pixel, to_rgb8
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
@@ -192,6 +192,7 @@ def render(
     max_depth: int = 50,
     show_progress: bool = False,
     reflection_model: ReflectionModel = ReflectionModel.LAMBERTIAN,
+    color_encoding: ColorEncoding = ColorEncoding.SRGB,
 ) -> FrameBuffer:
     """Render shapes from a camera into an in-memory framebuffer."""
     if samples_per_pixel < 1:
@@ -220,7 +221,8 @@ def render(
                 max_depth=max_depth,
                 reflection_model=reflection_model,
             )
-            pixels.append(to_rgb8(color))
+            # Encode once, after sampling has averaged linear radiance.
+            pixels.append(to_rgb8(color, color_encoding))
 
     return FrameBuffer(
         width=camera.image_width,

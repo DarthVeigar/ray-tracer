@@ -52,7 +52,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.pylint]
-max-args = 6
+max-args = 7
 
 [tool.ruff.lint.per-file-ignores]
 "src/ray_tracer/sampling.py" = [

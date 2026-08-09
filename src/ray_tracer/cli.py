@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ray_tracer.camera import Camera
+from ray_tracer.color import ColorEncoding
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.rendering import ReflectionModel, render
 from ray_tracer.sampling import random_generator
@@ -104,6 +105,13 @@ def _parser() -> argparse.ArgumentParser:
         help="surface reflection model (default: lambertian)",
     )
     parser.add_argument(
+        "--color-encoding",
+        type=ColorEncoding,
+        choices=ColorEncoding,
+        default=ColorEncoding.SRGB,
+        help="encoding applied to linear light on output (default: srgb)",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         help="random seed for reproducible sampling",
@@ -187,5 +195,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         max_depth=args.max_depth,
         show_progress=not args.quiet,
         reflection_model=args.reflection,
+        color_encoding=args.color_encoding,
     )
     _save(framebuffer, args.output)

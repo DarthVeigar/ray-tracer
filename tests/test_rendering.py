@@ -5,7 +5,7 @@ import math
 import pytest
 
 from ray_tracer.camera import Camera
-from ray_tracer.color import Color, to_rgb8
+from ray_tracer.color import Color, ColorEncoding, to_rgb8
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
 from ray_tracer.rendering import (
@@ -81,6 +81,55 @@ def test_one_sample_uses_pixel_center() -> None:
         [],
         samples_per_pixel=1,
     )
+
+    assert framebuffer.pixels == (expected,)
+
+
+def test_render_applies_the_selected_color_encoding() -> None:
+    """Encoding linear light for a display brightens every non-black pixel."""
+    camera = Camera(image_width=8, image_height=4)
+
+    linear = render(camera, [], color_encoding=ColorEncoding.LINEAR)
+    encoded = render(camera, [], color_encoding=ColorEncoding.SRGB)
+
+    pairs = list(zip(linear.pixels, encoded.pixels, strict=True))
+    assert all(
+        linear_component <= encoded_component
+        for linear_pixel, encoded_pixel in pairs
+        for linear_component, encoded_component in zip(
+            linear_pixel,
+            encoded_pixel,
+            strict=True,
+        )
+    )
+    assert linear.pixels != encoded.pixels
+
+
+def test_render_encodes_after_averaging_samples() -> None:
+    """Encoding applies once to the averaged color, never to each sample."""
+    camera = Camera(image_width=1, image_height=1)
+    samples_per_pixel = 8
+
+    random_generator.seed(42)
+    framebuffer = render(
+        camera,
+        [],
+        samples_per_pixel=samples_per_pixel,
+        color_encoding=ColorEncoding.GAMMA_2,
+    )
+
+    # Replay the same samples, averaging in linear light before encoding once.
+    random_generator.seed(42)
+    color_sum = Color(0.0, 0.0, 0.0)
+    for _ in range(samples_per_pixel):
+        ray = camera.ray_through_pixel(
+            0,
+            0,
+            offset_u=random_generator.random() - 0.5,
+            offset_v=random_generator.random() - 0.5,
+        )
+        color_sum += ray_color(ray, [], 50)
+    expected = to_rgb8(color_sum / samples_per_pixel, ColorEncoding.GAMMA_2)
 
     assert framebuffer.pixels == (expected,)
 

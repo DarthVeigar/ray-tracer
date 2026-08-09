@@ -43,6 +43,28 @@ Reflection defaults to cosine-weighted Lambertian scattering. Use
 half its incoming light. `--max-depth` limits recursive bounces, while
 near-zero intersections are ignored to prevent shadow acne.
 
+## Color encoding
+
+Rendering happens in linear light, where a value is proportional to energy so
+that averaging samples and attenuating bounces stay physically meaningful. Image
+viewers instead assume sRGB-encoded bytes and apply a decoding curve of roughly
+`x ** 2.2` before emitting light, so writing linear values straight to disk
+displays them far too dark — a linear 0.5 emits about 22% of full brightness
+rather than 50%. Output therefore pre-applies the inverse curve, which the
+display's own curve then cancels. [This video][gamma-video] walks through it
+visually.
+
+```console
+uv run ray-tracer --color-encoding srgb       # Default; the piecewise standard
+uv run ray-tracer --color-encoding gamma-2.2  # Pure power curve
+uv run ray-tracer --color-encoding gamma-2    # The book's square-root approximation
+uv run ray-tracer --color-encoding linear     # Uncorrected, for comparison
+```
+
+The encoding is applied once, to the averaged color, immediately before
+quantizing to bytes. Encoding each sample instead would average a concave curve
+and bias every supersampled pixel dark.
+
 ## Development
 
 ```console
@@ -70,3 +92,4 @@ The implementation deliberately adapts the C++ design to Python:
   construction.
 
 [book]: https://raytracing.github.io/books/RayTracingInOneWeekend.html#surfacenormalsandmultipleobjects/frontfacesversusbackfaces
+[gamma-video]: https://www.youtube.com/watch?v=wFx0d9c8WMs

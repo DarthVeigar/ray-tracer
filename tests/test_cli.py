@@ -39,6 +39,41 @@ def test_cli_accepts_reflection_strategy(
     assert destination.is_file()
 
 
+@pytest.mark.parametrize(
+    "color_encoding",
+    ["linear", "gamma-2", "gamma-2.2", "srgb"],
+)
+def test_cli_accepts_color_encoding(tmp_path: Path, color_encoding: str) -> None:
+    """Every named color encoding can render an image."""
+    destination = tmp_path / f"{color_encoding}.png"
+
+    main(
+        [
+            "--output",
+            str(destination),
+            "--width",
+            "4",
+            "--height",
+            "2",
+            "--samples-per-pixel",
+            "1",
+            "--color-encoding",
+            color_encoding,
+            "--quiet",
+        ]
+    )
+
+    assert destination.is_file()
+
+
+def test_cli_rejects_unknown_color_encoding() -> None:
+    """An unrecognised encoding name is a usage error."""
+    with pytest.raises(SystemExit) as error:
+        main(["--color-encoding", "rec709"])
+
+    assert error.value.code == 2
+
+
 def test_cli_accepts_exact_height(tmp_path: Path) -> None:
     """An explicit height produces the requested dimensions."""
     destination = tmp_path / "exact.png"
