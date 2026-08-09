@@ -8,8 +8,7 @@ from pathlib import Path
 from PIL import Image as PillowImage
 
 from ray_tracer.color import Pixel
-
-_MAX_CHANNEL = 255
+from ray_tracer.constants import MAX_CHANNEL
 
 
 @dataclass(frozen=True)
@@ -32,17 +31,17 @@ class FrameBuffer:
             )
             raise ValueError(msg)
         if any(
-            not 0 <= component <= _MAX_CHANNEL
+            not 0 <= component <= MAX_CHANNEL
             for pixel in self.pixels
             for component in pixel
         ):
-            msg = "pixel components must be in the range [0, 255]"
+            msg = f"pixel components must be in the range [0, {MAX_CHANNEL}]"
             raise ValueError(msg)
 
     def to_ppm(self, destination: Path) -> None:
         """Save the image using the plain-text PPM format."""
         with destination.open("w", encoding="ascii", newline="\n") as output:
-            output.write(f"P3\n{self.width} {self.height}\n{_MAX_CHANNEL}\n")
+            output.write(f"P3\n{self.width} {self.height}\n{MAX_CHANNEL}\n")
             output.writelines(
                 f"{red} {green} {blue}\n" for red, green, blue in self.pixels
             )

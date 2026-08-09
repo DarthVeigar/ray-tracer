@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 from random import Random
 
+from ray_tracer.constants import MIN_NORM_SQUARED
 from ray_tracer.vec3 import Vec3
 
 random_generator = Random()
-_MIN_NORM_SQUARED = 1e-160
 
 
 def random_unit_direction() -> Vec3:
@@ -23,7 +23,7 @@ def random_unit_direction() -> Vec3:
 
         # Normalizing the whole cube would bias directions toward its corners.
         # Rejecting its exterior restores rotational symmetry before normalization.
-        if _MIN_NORM_SQUARED < norm_squared <= 1.0:
+        if MIN_NORM_SQUARED < norm_squared <= 1.0:
             return candidate / math.sqrt(norm_squared)
 
 

@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 from ray_tracer.camera import Camera
 from ray_tracer.color import Color, ColorEncoding, Pixel, to_rgb8
+from ray_tracer.constants import MIN_NORM_SQUARED
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
@@ -58,7 +59,9 @@ _SKY_BLUE = Color(0.5, 0.7, 1.0)
 
 # Ignore near-zero hits caused by rounding when a ray starts on a surface.
 _RAY_INTERVAL = Interval(0.001, math.inf)
-_MIN_DIRECTION_NORM_SQUARED = 1e-160
+
+# The fraction of incoming light a surface reflects at each bounce.
+_ALBEDO = 0.1
 
 
 def uniform_diffuse_direction(
@@ -77,7 +80,7 @@ def lambertian_diffuse_direction(
     # Centering the random unit sphere on the normal keeps rays outward and
     # makes directions near the normal more likely than grazing directions.
     direction = surface_normal + random_unit_direction()
-    if direction.norm_squared() <= _MIN_DIRECTION_NORM_SQUARED:
+    if direction.norm_squared() <= MIN_NORM_SQUARED:
         return surface_normal
     return direction
 
@@ -154,7 +157,7 @@ def ray_color(
             source=intersection.point,
             direction=scatter_direction,
         )
-        return 0.5 * ray_color(
+        return _ALBEDO * ray_color(
             scattered_ray,
             world,
             remaining_depth - 1,

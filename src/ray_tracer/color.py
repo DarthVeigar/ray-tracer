@@ -15,12 +15,11 @@ from __future__ import annotations
 import math
 from enum import StrEnum
 
+from ray_tracer.constants import MAX_CHANNEL
 from ray_tracer.vec3 import Vec3
 
 Color = Vec3
 type Pixel = tuple[int, int, int]
-
-_COLOR_SCALE = 255.999
 
 _GAMMA_2_2_EXPONENT = 1.0 / 2.2
 
@@ -77,4 +76,4 @@ def _to_byte(component: float, color_encoding: ColorEncoding) -> int:
     # Clamping precedes encoding because fractional powers reject the negative
     # components that accumulated floating-point error can produce.
     clamped = min(max(component, 0.0), 1.0)
-    return int(_COLOR_SCALE * encode(clamped, color_encoding))
+    return round(MAX_CHANNEL * encode(clamped, color_encoding))

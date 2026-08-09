@@ -8,17 +8,17 @@ from ray_tracer.color import Color, ColorEncoding, encode, to_rgb8
 @pytest.mark.parametrize(
     ("color_encoding", "expected"),
     [
-        (ColorEncoding.LINEAR, 127),
-        (ColorEncoding.GAMMA_2, 181),
+        (ColorEncoding.LINEAR, 128),
+        (ColorEncoding.GAMMA_2, 180),
         (ColorEncoding.GAMMA_2_2, 186),
         (ColorEncoding.SRGB, 188),
     ],
 )
-def test_half_linear_light_encodes_to_a_bright_byte(
+def test_half_linear_light_encodes_to_expected_byte(
     color_encoding: ColorEncoding,
     expected: int,
 ) -> None:
-    """Half the light of white is far brighter than the midpoint byte."""
+    """Encoding lifts half the light of white well above the midpoint byte."""
     assert to_rgb8(Color(0.5, 0.5, 0.5), color_encoding) == (
         expected,
         expected,

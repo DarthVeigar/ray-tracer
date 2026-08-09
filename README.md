@@ -40,7 +40,7 @@ to reproduce the same random samples in later renders.
 Reflection defaults to cosine-weighted Lambertian scattering. Use
 `--reflection uniform` for uniform hemisphere scattering or
 `--reflection specular` for perfect mirror reflection. Every bounce retains
-half its incoming light. `--max-depth` limits recursive bounces, while
+a tenth of its incoming light. `--max-depth` limits recursive bounces, while
 near-zero intersections are ignored to prevent shadow acne.
 
 ## Color encoding
@@ -89,6 +89,8 @@ The implementation deliberately adapts the C++ design to Python:
   as PPM or PNG without coupling file formats to camera geometry;
 - a frozen `RenderSettings` groups the sampling, tracing, and encoding options
   into one validated value instead of threading each through every call;
+- `constants.py` holds only the values that couple two or more modules, so a
+  change to one cannot silently drift from the other;
 - `Camera` owns projection geometry and primary-ray construction, while the
   rendering module owns image iteration, progress, coloring, and framebuffer
   construction.

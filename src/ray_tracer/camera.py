@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Self
 
+from ray_tracer.constants import DEFAULT_ASPECT_RATIO, DEFAULT_IMAGE_WIDTH
 from ray_tracer.ray import Ray
 from ray_tracer.vec3 import Point3, Vec3
 
@@ -59,8 +60,8 @@ class Camera:
     def from_width_and_aspect_ratio(
         cls,
         *,
-        image_width: int = 400,
-        aspect_ratio: float = 16.0 / 9.0,
+        image_width: int = DEFAULT_IMAGE_WIDTH,
+        aspect_ratio: float = DEFAULT_ASPECT_RATIO,
         focal_length: float = 1.0,  # Distance from camera to viewport.
         viewport_height: float = 2.0,
     ) -> Self:
@@ -80,7 +81,7 @@ class Camera:
         cls,
         *,
         image_height: int,
-        aspect_ratio: float = 16.0 / 9.0,
+        aspect_ratio: float = DEFAULT_ASPECT_RATIO,
         focal_length: float = 1.0,
         viewport_height: float = 2.0,
     ) -> Self:

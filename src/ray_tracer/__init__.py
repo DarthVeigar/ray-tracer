@@ -3,6 +3,7 @@
 from ray_tracer.camera import Camera
 from ray_tracer.color import Color, ColorEncoding, Pixel, to_rgb8
 from ray_tracer.framebuffer import FrameBuffer
+from ray_tracer.interval import Interval
 from ray_tracer.ray import Ray
 from ray_tracer.rendering import ReflectionModel, RenderSettings, ray_color, render
 from ray_tracer.shape import Intersection, Shape
@@ -15,6 +16,7 @@ __all__ = [
     "ColorEncoding",
     "FrameBuffer",
     "Intersection",
+    "Interval",
     "Pixel",
     "Point3",
     "Ray",

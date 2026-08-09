@@ -9,14 +9,13 @@ from pathlib import Path
 
 from ray_tracer.camera import Camera
 from ray_tracer.color import ColorEncoding
+from ray_tracer.constants import DEFAULT_ASPECT_RATIO, DEFAULT_IMAGE_WIDTH
 from ray_tracer.framebuffer import FrameBuffer
 from ray_tracer.rendering import ReflectionModel, RenderSettings, render
 from ray_tracer.sampling import random_generator
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3
 
-_DEFAULT_WIDTH = 400
-_DEFAULT_ASPECT_RATIO = 16.0 / 9.0
 _DEFAULT_SAMPLES_PER_PIXEL = 10
 _DEFAULT_MAX_DEPTH = 10
 
@@ -67,7 +66,7 @@ def _parser() -> argparse.ArgumentParser:
         "-w",
         "--width",
         type=_positive_integer,
-        help=f"image width; defaults to {_DEFAULT_WIDTH} when not derived",
+        help=f"image width; defaults to {DEFAULT_IMAGE_WIDTH} when not derived",
     )
     dimensions.add_argument(
         "--height",
@@ -150,14 +149,14 @@ def _camera(
     if image_width is not None and image_height is not None:
         return Camera(image_width=image_width, image_height=image_height)
 
-    resolved_ratio = aspect_ratio if aspect_ratio is not None else _DEFAULT_ASPECT_RATIO
+    resolved_ratio = aspect_ratio if aspect_ratio is not None else DEFAULT_ASPECT_RATIO
     if image_height is not None:
         return Camera.from_height_and_aspect_ratio(
             image_height=image_height,
             aspect_ratio=resolved_ratio,
         )
 
-    resolved_width = image_width if image_width is not None else _DEFAULT_WIDTH
+    resolved_width = image_width if image_width is not None else DEFAULT_IMAGE_WIDTH
     return Camera.from_width_and_aspect_ratio(
         image_width=resolved_width,
         aspect_ratio=resolved_ratio,
