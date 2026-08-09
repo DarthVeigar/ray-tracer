@@ -46,12 +46,60 @@ continues in and the fraction of each color channel that survives it.
 
 - `LambertianDiffuse` scatters with cosine-weighted probability;
 - `UniformDiffuse` scatters uniformly over the outward hemisphere;
-- `Metal` mirrors the incoming ray, blurred by a `fuzz` radius in `[0, 1]`.
+- `Glossy` interpolates between the matte and mirror directions by a
+  `smoothness` in `[0, 1]`, an artistic control rather than a physical one; at
+  1 it is a perfect mirror tinted by its albedo;
+- `Dielectric` refracts through clear surfaces such as glass, reflecting
+  instead past the critical angle or when the Schlick term wins.
 
-Because every sphere carries its own material, a scene can mix all three
-freely. The default scene in `_get_world` places a matte ground and centre
-sphere between two metal spheres at fuzz 0.3 and 1.0; edit it there to
-experiment rather than reaching for a command-line flag.
+Because every sphere carries its own material, a scene can mix them freely.
+The default scene in `_get_world` lays out three rows: saturated mattes beside
+mirrors at the back, four refractive indices in the middle, and a `Glossy`
+smoothness ramp in front. Edit it there to experiment rather than reaching for
+a command-line flag.
+
+Most engines call the same control **roughness** and run it the other way, so
+`smoothness` is `1 - roughness`. Unity uses smoothness, while Unreal, glTF, and
+Blender use roughness. Neither is a microfacet model: a physically based one
+would sample a normal distribution such as GGX and weight it by Fresnel and
+shadowing terms, rather than interpolating two directions.
+
+`Dielectric.refraction_index` is measured **relative to whatever encloses the
+surface**, not to a vacuum. Glass sitting in air is `1.5`; a bubble of air
+inside that glass is `1.0 / 1.5`. The renderer tracks no medium stack, so
+nesting has to be spelled out this way by whoever builds the scene. That makes
+a hollow sphere two objects: a glass sphere, and a slightly smaller air sphere
+sharing its centre, leaving a thin glass shell between them.
+
+## Camera
+
+`View` holds where the camera sits (`look_from`), what it aims at (`look_at`),
+which way is vertical (`world_up`), and the full top-to-bottom opening angle
+(`vertical_fov`). The horizontal angle follows from the aspect ratio as
+`2 · atan(aspect · tan(vertical_fov / 2))` — the tangent scales, not the angle.
+
+`lens_radius` opens the lens from a pinhole into a disk, which blurs everything
+away from the focus plane. `focus_distance` places that plane, and defaults to
+whatever `look_at` is aimed at. The book parameterises the lens as a
+`defocus_angle` instead, which is the angle the same disk subtends from the
+focus plane — `lens_radius = focus_distance · tan(defocus_angle / 2)`. A radius
+is what PBRT, Arnold, and Blender expose, and unlike the angle it does not
+resize the lens when the camera is refocused.
+
+The viewport sits **on** the focus plane rather than at some fixed distance.
+That is what makes the plane sharp: every ray for a pixel starts somewhere
+different on the lens but aims at the same viewport point, so they all meet
+there and diverge either side of it. Because the viewport is also scaled by
+that distance, moving it changes nothing about a pinhole render — the distance
+only becomes meaningful once the lens has width.
+
+The scene's camera lives in `_get_view`, alongside `_get_world`. Pass
+`--pinhole` to close the lens completely, which turns depth of field off and
+brings every row into focus at once:
+
+```console
+uv run ray-tracer --pinhole  # Sharp everywhere, for comparing materials
+```
 
 ## Color encoding
 
@@ -103,6 +151,9 @@ The implementation deliberately adapts the C++ design to Python:
   into one validated value instead of threading each through every call;
 - `constants.py` holds only the values that couple two or more modules, so a
   change to one cannot silently drift from the other;
+- a frozen `View` carries where the camera sits, what it aims at, how wide it
+  sees, and how far its lens opens, leaving `Camera` to hold only image
+  dimensions and the projection derived from the two;
 - `Camera` owns projection geometry and primary-ray construction, while the
   rendering module owns image iteration, progress, coloring, and framebuffer
   construction.
