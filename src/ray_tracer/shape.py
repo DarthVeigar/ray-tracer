@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from ray_tracer.interval import Interval
+from ray_tracer.material import Material
 from ray_tracer.ray import Ray
 from ray_tracer.vec3 import Point3, Vec3
 
@@ -24,6 +25,7 @@ class Intersection:
     normal: Vec3
     t: float
     front_face: bool
+    material: Material
 
     @classmethod
     def from_outward_normal(
@@ -33,6 +35,7 @@ class Intersection:
         point: Point3,
         t: float,
         outward_normal: Vec3,
+        material: Material,
     ) -> Intersection:
         """Build an intersection and orient its normal against ``ray``.
 
@@ -41,6 +44,7 @@ class Intersection:
             point: The intersection point.
             t: The ray parameter at the intersection.
             outward_normal: A unit normal pointing away from the geometry.
+            material: The surface material that scatters the ray.
 
         Returns:
             A complete intersection with a consistently oriented normal.
@@ -58,7 +62,13 @@ class Intersection:
 
         # Normal always points against the incoming ray.
         normal = outward_normal if front_face else -outward_normal
-        return cls(point=point, normal=normal, t=t, front_face=front_face)
+        return cls(
+            point=point,
+            normal=normal,
+            t=t,
+            front_face=front_face,
+            material=material,
+        )
 
 
 class Shape(ABC):

@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 from ray_tracer.interval import Interval
+from ray_tracer.material import Material
 from ray_tracer.ray import Ray
 from ray_tracer.shape import Intersection, Shape
 from ray_tracer.vec3 import Point3
@@ -13,10 +14,11 @@ from ray_tracer.vec3 import Point3
 
 @dataclass(frozen=True)
 class Sphere(Shape):
-    """A sphere with a fixed center and positive radius."""
+    """A sphere with a fixed center, positive radius, and surface material."""
 
     center: Point3
     radius: float
+    material: Material
 
     def __post_init__(self) -> None:
         """Validate the sphere's radius."""
@@ -64,4 +66,5 @@ class Sphere(Shape):
             point=point_of_intersection,
             t=root,
             outward_normal=outward_normal,
+            material=self.material,
         )

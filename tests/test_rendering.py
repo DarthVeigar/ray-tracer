@@ -7,20 +7,21 @@ import pytest
 from ray_tracer.camera import Camera
 from ray_tracer.color import Color, ColorEncoding, to_rgb8
 from ray_tracer.interval import Interval
+from ray_tracer.material import LambertianDiffuse, Material, Scatter
 from ray_tracer.ray import Ray
 from ray_tracer.rendering import (
     RenderSettings,
-    lambertian_diffuse_direction,
     nearest_intersection,
     ray_color,
     render,
-    specular_reflection_direction,
-    uniform_diffuse_direction,
+    sky_color,
 )
 from ray_tracer.sampling import random_generator
 from ray_tracer.shape import Intersection, Shape
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3, Vec3
+
+_MATTE = LambertianDiffuse(Color(0.5, 0.5, 0.5))
 
 
 class IntervalSpy(Shape):
@@ -38,10 +39,19 @@ class IntervalSpy(Shape):
         return None
 
 
+class Void(Material):
+    """A material that absorbs every ray reaching it."""
+
+    def scatter(self, incoming: Ray, intersection: Intersection) -> Scatter | None:
+        """Absorb the ray."""
+        del incoming, intersection
+        return None
+
+
 def test_render_returns_complete_framebuffer() -> None:
     """A render has the right dimensions, pixel count, and component range."""
     camera = Camera(image_width=8, image_height=4)
-    sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5)
+    sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5, _MATTE)
 
     framebuffer = render(camera, [sphere])
 
@@ -55,8 +65,8 @@ def test_render_returns_complete_framebuffer() -> None:
 def test_nearest_intersection_selects_closest_shape() -> None:
     """The front sphere wins where two sphere silhouettes overlap."""
     ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.4, 0.0, -1.0))
-    near_sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5)
-    far_sphere = Sphere(Point3(1.1, 0.0, -1.5), 0.5)
+    near_sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5, _MATTE)
+    far_sphere = Sphere(Point3(1.1, 0.0, -1.5), 0.5, _MATTE)
     ray_interval = Interval(0.0, math.inf)
 
     intersection = nearest_intersection(
@@ -158,6 +168,21 @@ def test_ray_color_stops_at_depth_limit() -> None:
     assert ray_color(ray, [], remaining_depth=0) == Color(0.0, 0.0, 0.0)
 
 
+def test_ray_color_returns_the_sky_when_nothing_is_hit() -> None:
+    """A ray that misses every shape gathers the background gradient."""
+    ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+
+    assert ray_color(ray, [], remaining_depth=50) == sky_color(ray)
+
+
+def test_ray_color_returns_black_when_a_material_absorbs() -> None:
+    """An absorbed ray ends its path without gathering any light."""
+    sphere = Sphere(Point3(0.0, 0.0, -1.0), 0.5, Void())
+    ray = Ray(Point3(0.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+
+    assert ray_color(ray, [sphere], remaining_depth=50) == Color(0.0, 0.0, 0.0)
+
+
 def test_ray_color_ignores_hits_close_to_ray_source() -> None:
     """The ray interval excludes rounding artifacts that cause shadow acne."""
     shape = IntervalSpy()
@@ -181,38 +206,3 @@ def test_settings_are_immutable() -> None:
 
     with pytest.raises(AttributeError):
         settings.samples_per_pixel = 4  # type: ignore[misc]
-
-
-def test_uniform_diffuse_direction_is_on_outward_unit_hemisphere() -> None:
-    """Uniform diffuse reflection returns outward unit directions."""
-    random_generator.seed(42)
-    incoming = Vec3(0.0, -1.0, 0.0)
-    normal = Vec3(0.0, 1.0, 0.0)
-
-    directions = [uniform_diffuse_direction(incoming, normal) for _ in range(100)]
-
-    assert all(direction.norm() == pytest.approx(1.0) for direction in directions)
-    assert all(direction @ normal >= 0.0 for direction in directions)
-
-
-def test_lambertian_direction_is_on_outward_hemisphere() -> None:
-    """Lambertian reflection returns cosine-weighted outward directions."""
-    random_generator.seed(42)
-    incoming = Vec3(0.0, -1.0, 0.0)
-    normal = Vec3(0.0, 1.0, 0.0)
-
-    directions = [lambertian_diffuse_direction(incoming, normal) for _ in range(100)]
-
-    assert all(direction @ normal >= 0.0 for direction in directions)
-
-
-def test_specular_reflection_preserves_incident_angle() -> None:
-    """A perfect reflection keeps its tangent part and flips its normal part."""
-    incoming = Vec3(1.0, -1.0, 0.0)
-    normal = Vec3(0.0, 1.0, 0.0)
-
-    outgoing = specular_reflection_direction(incoming, normal)
-
-    assert outgoing == Vec3(1.0, 1.0, 0.0)
-    assert outgoing.norm() == pytest.approx(incoming.norm())
-    assert outgoing @ normal == pytest.approx(-(incoming @ normal))

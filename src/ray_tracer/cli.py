@@ -8,11 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ray_tracer.camera import Camera
-from ray_tracer.color import ColorEncoding
+from ray_tracer.color import Color, ColorEncoding
 from ray_tracer.constants import DEFAULT_ASPECT_RATIO, DEFAULT_IMAGE_WIDTH
 from ray_tracer.framebuffer import FrameBuffer
-from ray_tracer.rendering import ReflectionModel, RenderSettings, render
+from ray_tracer.material import LambertianDiffuse, Metal
+from ray_tracer.rendering import RenderSettings, render
 from ray_tracer.sampling import random_generator
+from ray_tracer.shape import Shape
 from ray_tracer.sphere import Sphere
 from ray_tracer.vec3 import Point3
 
@@ -52,7 +54,7 @@ def _aspect_ratio(value: str) -> float:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Render diffuse spheres against a sky gradient.",
+        description="Render matte and metal spheres against a sky gradient.",
     )
     parser.add_argument(
         "-o",
@@ -97,13 +99,6 @@ def _parser() -> argparse.ArgumentParser:
         help=f"maximum scattered-ray depth (default: {_DEFAULT_MAX_DEPTH})",
     )
     parser.add_argument(
-        "--reflection",
-        type=ReflectionModel,
-        choices=ReflectionModel,
-        default=ReflectionModel.LAMBERTIAN,
-        help="surface reflection model (default: lambertian)",
-    )
-    parser.add_argument(
         "--color-encoding",
         type=ColorEncoding,
         choices=ColorEncoding,
@@ -138,6 +133,32 @@ def _save(framebuffer: FrameBuffer, destination: str) -> None:
         return
 
     framebuffer.to_ppm(path)
+
+
+def _get_world() -> list[Shape]:
+    """Build the book's metal-sphere scene."""
+    return [
+        Sphere(
+            center=Point3(0.0, -100.5, -1.0),
+            radius=100.0,
+            material=LambertianDiffuse(Color(0.8, 0.8, 0.0)),
+        ),
+        Sphere(
+            center=Point3(0.0, 0.0, -1.2),
+            radius=0.5,
+            material=LambertianDiffuse(Color(0.1, 0.2, 0.5)),
+        ),
+        Sphere(
+            center=Point3(-1.0, 0.0, -1.0),
+            radius=0.5,
+            material=Metal(Color(0.8, 0.8, 0.8), 0.3),
+        ),
+        Sphere(
+            center=Point3(1.0, 0.0, -1.0),
+            radius=0.5,
+            material=Metal(Color(0.8, 0.6, 0.2), 1.0),
+        ),
+    ]
 
 
 def _camera(
@@ -180,20 +201,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         aspect_ratio=args.aspect_ratio,
     )
 
-    world = [
-        Sphere(center=Point3(0.0, 0.0, -1.0), radius=0.5),
-        Sphere(center=Point3(1.1, 0.0, -1.5), radius=0.5),
-        Sphere(center=Point3(0.0, -100.5, -1.0), radius=100.0),
-    ]
-
     random_generator.seed(args.seed)
     framebuffer = render(
         camera,
-        world,
+        _get_world(),
         RenderSettings(
             samples_per_pixel=args.samples_per_pixel,
             max_depth=args.max_depth,
-            reflection_model=args.reflection,
             color_encoding=args.color_encoding,
         ),
         show_progress=not args.quiet,

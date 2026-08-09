@@ -8,13 +8,9 @@ from PIL import Image as PillowImage
 from ray_tracer.cli import main
 
 
-@pytest.mark.parametrize("reflection", ["uniform", "lambertian", "specular"])
-def test_cli_accepts_reflection_strategy(
-    tmp_path: Path,
-    reflection: str,
-) -> None:
-    """Every named reflection strategy can render an image."""
-    destination = tmp_path / f"{reflection}.png"
+def test_cli_renders_the_scene(tmp_path: Path) -> None:
+    """The default scene renders end to end."""
+    destination = tmp_path / "scene.png"
 
     main(
         [
@@ -28,8 +24,6 @@ def test_cli_accepts_reflection_strategy(
             "1",
             "--max-depth",
             "2",
-            "--reflection",
-            reflection,
             "--seed",
             "42",
             "--quiet",

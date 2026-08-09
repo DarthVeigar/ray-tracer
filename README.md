@@ -29,19 +29,29 @@ bar. Rendering uses 10 samples per pixel by default:
 ```console
 uv run ray-tracer --samples-per-pixel 100
 uv run ray-tracer --samples-per-pixel 1  # Original point sampling
-uv run ray-tracer --samples-per-pixel 100 --max-depth 50 --seed 42 \
-  --reflection lambertian
+uv run ray-tracer --samples-per-pixel 100 --max-depth 50 --seed 42
 ```
 
 Multiple samples use uniform stochastic supersampling over each pixel. Their
 colors are averaged with a box filter to soften aliased edges. Pass `--seed`
-to reproduce the same random samples in later renders.
+to reproduce the same random samples in later renders. `--max-depth` limits
+recursive bounces, while near-zero intersections are ignored to prevent shadow
+acne.
 
-Reflection defaults to cosine-weighted Lambertian scattering. Use
-`--reflection uniform` for uniform hemisphere scattering or
-`--reflection specular` for perfect mirror reflection. Every bounce retains
-a tenth of its incoming light. `--max-depth` limits recursive bounces, while
-near-zero intersections are ignored to prevent shadow acne.
+## Materials
+
+Each sphere owns a material, which decides both the direction a bounce
+continues in and the fraction of each color channel that survives it.
+`Material.scatter` returns `None` to absorb the ray, ending the path.
+
+- `LambertianDiffuse` scatters with cosine-weighted probability;
+- `UniformDiffuse` scatters uniformly over the outward hemisphere;
+- `Metal` mirrors the incoming ray, blurred by a `fuzz` radius in `[0, 1]`.
+
+Because every sphere carries its own material, a scene can mix all three
+freely. The default scene in `_get_world` places a matte ground and centre
+sphere between two metal spheres at fuzz 0.3 and 1.0; edit it there to
+experiment rather than reaching for a command-line flag.
 
 ## Color encoding
 
@@ -83,6 +93,8 @@ The implementation deliberately adapts the C++ design to Python:
 - `Intersection.from_outward_normal` constructs a complete, valid result and
   orients its normal against the incoming ray;
 - the abstract `Shape` base class leaves room for later geometry types;
+- `Material.scatter` returns a `Scatter | None` rather than filling two output
+  parameters and returning a bool, mirroring `Shape.intersect`;
 - a world is an ordinary sequence of shapes, with the rendering pipeline
   selecting the nearest intersection;
 - rendering produces a format-independent `FrameBuffer`, which can be encoded
