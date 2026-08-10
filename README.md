@@ -1,6 +1,8 @@
 # Ray tracer
 
-An idiomatic, typed Python implementation of [*Ray Tracing in One Weekend*][book].
+An idiomatic, typed Python implementation of [*Ray Tracing in One Weekend*][book],
+with some ideas borrowed from Sebastian Lague's [*Coding Adventure: Ray
+Tracing*][video].
 
 ## Run it
 
@@ -48,21 +50,48 @@ continues in and the fraction of each color channel that survives it.
 - `UniformDiffuse` scatters uniformly over the outward hemisphere;
 - `Glossy` interpolates between the matte and mirror directions by a
   `smoothness` in `[0, 1]`, an artistic control rather than a physical one; at
-  1 it is a perfect mirror tinted by its albedo;
+  1 it is a perfect mirror;
 - `Dielectric` refracts through clear surfaces such as glass, reflecting
   instead past the critical angle or when the Schlick term wins.
 
 Because every sphere carries its own material, a scene can mix them freely.
-The default scene in `_get_world` lays out three rows: saturated mattes beside
-mirrors at the back, four refractive indices in the middle, and a `Glossy`
+The default scene in `_get_world` lays out three rows: mattes, a coated red,
+and metals at the back, four refractive indices in the middle, and a `Glossy`
 smoothness ramp in front. Edit it there to experiment rather than reaching for
 a command-line flag.
 
-Most engines call the same control **roughness** and run it the other way, so
-`smoothness` is `1 - roughness`. Unity uses smoothness, while Unreal, glTF, and
-Blender use roughness. Neither is a microfacet model: a physically based one
-would sample a normal distribution such as GGX and weight it by Fresnel and
-shadowing terms, rather than interpolating two directions.
+Most engines call the smoothness control **roughness** and run it the other
+way, so `smoothness` is `1 - roughness`. Unity uses smoothness, while Unreal,
+glTF, and Blender use roughness. Neither is a microfacet model: a physically
+based one would sample a normal distribution such as GGX and weight it by
+Fresnel and shadowing terms, rather than interpolating two directions.
+
+### Tinted and untinted highlights
+
+A real tomato is red, but its highlights are white. Light reaching the pigment
+comes back red, while light bouncing off the fruit's clear waxy skin never
+enters the pigment at all and keeps the colour of the lamp. Metals have no such
+coating, so they really do tint what they reflect. This distinction is the
+[video][video]'s, and it is the same one modern engines expose as *metallic*.
+
+`Glossy` splits the two with `specular_probability`, the chance a bounce
+reflects off the coating rather than penetrating it, and `specular_color`, the
+tint of those reflections. The defaults describe a metal — reflect every time,
+tinted by the albedo:
+
+```python
+copper = Glossy(Color(0.85, 0.45, 0.25), smoothness=0.8)
+
+tomato = Glossy(
+    Color(0.75, 0.12, 0.15),
+    smoothness=0.94,
+    specular_probability=0.14,
+    specular_color=Color(1.0, 1.0, 1.0),
+)
+```
+
+Without this, every shiny surface reads as metal, however unmetallic its
+colour.
 
 `Dielectric.refraction_index` is measured **relative to whatever encloses the
 surface**, not to a vacuum. Glass sitting in air is `1.5`; a bubble of air
@@ -159,4 +188,5 @@ The implementation deliberately adapts the C++ design to Python:
   construction.
 
 [book]: https://raytracing.github.io/books/RayTracingInOneWeekend.html#surfacenormalsandmultipleobjects/frontfacesversusbackfaces
+[video]: https://www.youtube.com/watch?v=Qz0KTGYJtUk
 [gamma-video]: https://www.youtube.com/watch?v=wFx0d9c8WMs

@@ -175,6 +175,73 @@ def test_glossy_rejects_smoothness_outside_the_unit_range(
         Glossy(_ALBEDO, smoothness=smoothness)
 
 
+@pytest.mark.parametrize("specular_probability", [-0.1, 1.1])
+def test_glossy_rejects_a_probability_outside_the_unit_range(
+    specular_probability: float,
+) -> None:
+    """A probability cannot leave [0, 1]."""
+    with pytest.raises(ValueError, match="specular_probability"):
+        Glossy(_ALBEDO, specular_probability=specular_probability)
+
+
+def test_a_coating_that_never_reflects_scatters_matte() -> None:
+    """Zero specular probability ignores smoothness entirely."""
+    random_generator.seed(42)
+    coated = Glossy(_ALBEDO, smoothness=1.0, specular_probability=0.0)
+    incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    intersection = _intersection(coated, incoming)
+
+    scatters = [coated.scatter(incoming, intersection) for _ in range(50)]
+    directions = {scatter.ray.direction for scatter in scatters if scatter is not None}
+
+    assert all(scatter is not None for scatter in scatters)
+    assert all(
+        scatter.attenuation == _ALBEDO for scatter in scatters if scatter is not None
+    )
+    # A mirror would give one direction every time; the matte lobe spreads.
+    assert len(directions) > 1
+    assert all(direction @ _UPWARD >= 0.0 for direction in directions)
+
+
+def test_a_coating_reflects_untinted_while_the_pigment_tints() -> None:
+    """The tomato case: white highlights over a coloured body."""
+    random_generator.seed(42)
+    white = Color(1.0, 1.0, 1.0)
+    tomato = Glossy(
+        _ALBEDO,
+        smoothness=1.0,
+        specular_probability=0.5,
+        specular_color=white,
+    )
+    incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    intersection = _intersection(tomato, incoming)
+
+    attenuations = [
+        scatter.attenuation
+        for _ in range(400)
+        if (scatter := tomato.scatter(incoming, intersection)) is not None
+    ]
+
+    assert set(attenuations) == {white, _ALBEDO}
+    # Both branches are reachable at roughly the stated probability.
+    assert 0.3 < attenuations.count(white) / len(attenuations) < 0.7
+
+
+def test_a_metal_tints_its_own_reflections() -> None:
+    """Leaving specular_color unset reflects the albedo, as metals do."""
+    random_generator.seed(42)
+    metal = Glossy(_ALBEDO, smoothness=1.0)
+    incoming = Ray(Point3(-1.0, 1.0, 0.0), Vec3(1.0, -1.0, 0.0))
+    intersection = _intersection(metal, incoming)
+
+    scatters = [metal.scatter(incoming, intersection) for _ in range(50)]
+
+    assert all(scatter is not None for scatter in scatters)
+    assert all(
+        scatter.attenuation == _ALBEDO for scatter in scatters if scatter is not None
+    )
+
+
 @pytest.mark.parametrize("angle_degrees", [15.0, 30.0, 45.0, 60.0])
 def test_refract_obeys_snells_law(angle_degrees: float) -> None:
     """The sines of the two angles stay in proportion to the index ratio."""

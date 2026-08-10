@@ -154,6 +154,15 @@ def _get_world() -> list[Shape]:
     gold = Glossy(Color(0.90, 0.72, 0.28), smoothness=0.6)
     copper = Color(0.85, 0.45, 0.25)
 
+    # The same red as the matte sphere, under a clear coating. Its highlights
+    # stay white where the metals beside it tint their reflections.
+    tomato = Glossy(
+        Color(0.75, 0.12, 0.15),
+        smoothness=0.94,
+        specular_probability=0.14,
+        specular_color=Color(1.0, 1.0, 1.0),
+    )
+
     world: list[Shape] = [
         Sphere(Point3(0.0, -100.5, 0.0), 100.0, stone),
         # Mostly out of frame; they give the mirrors something to reflect.
@@ -161,12 +170,14 @@ def _get_world() -> list[Shape]:
         Sphere(Point3(5.4, 0.9, 0.8), 1.4, LambertianDiffuse(Color(0.15, 0.3, 0.8))),
     ]
 
-    # Back row: saturated mattes beside mirrors that pick their colours up.
+    # Back row: matte red, the same red coated, then metals that tint what
+    # they reflect, then a uniformly scattering matte.
     world += [
-        Sphere(Point3(-2.55, 0.0, -2.4), 0.5, crimson),
-        Sphere(Point3(-0.85, 0.0, -2.4), 0.5, silver),
-        Sphere(Point3(0.85, 0.0, -2.4), 0.5, gold),
-        Sphere(Point3(2.55, 0.0, -2.4), 0.5, teal),
+        Sphere(Point3(-2.8, 0.0, -2.4), 0.5, crimson),
+        Sphere(Point3(-1.4, 0.0, -2.4), 0.5, tomato),
+        Sphere(Point3(0.0, 0.0, -2.4), 0.5, silver),
+        Sphere(Point3(1.4, 0.0, -2.4), 0.5, gold),
+        Sphere(Point3(2.8, 0.0, -2.4), 0.5, teal),
     ]
 
     # Middle row: water, glass, a hollow glass shell, then diamond. The shell's

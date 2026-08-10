@@ -26,10 +26,9 @@ if TYPE_CHECKING:  # Materials and intersections refer to each other.
     from ray_tracer.shape import Intersection
 
 _MAX_SMOOTHNESS = 1.0
+_MAX_PROBABILITY = 1.0
 
-# Clear surfaces bend light without dimming it; tinting glass by depth
-# would need volumetric absorption.
-_CLEAR = Color(1.0, 1.0, 1.0)
+_WHITE = Color(1.0, 1.0, 1.0)
 
 
 def reflect(direction: Vec3, normal: Vec3) -> Vec3:
@@ -129,37 +128,56 @@ class Glossy(Material):
     ``smoothness`` of 0 scatters exactly as ``LambertianDiffuse`` does, and 1
     reflects as a perfect mirror. Values between mix the two directions, which
     is an artistic control rather than a physically derived one.
+
+    ``specular_probability`` is how often a bounce reflects off an imaginary
+    clear coating rather than penetrating to the pigment beneath. Metals
+    reflect every time and tint what they reflect, so both defaults suit them.
+    A painted or waxed surface reflects rarely and untinted, which is why a
+    tomato is red but its highlights are white: give it a low probability and
+    a white ``specular_color``.
     """
 
     # TODO: Phong's specular exponent would add shininess as a highlight falloff.
     # TODO: Disney's principled BRDF squares roughness so the ramp reads linear.
     albedo: Color
     smoothness: float = 0.0
+    specular_probability: float = 1.0
+    specular_color: Color | None = None
 
     def __post_init__(self) -> None:
-        """Validate the smoothness."""
+        """Validate the blend weights."""
         if not 0.0 <= self.smoothness <= _MAX_SMOOTHNESS:
             msg = f"smoothness must be in the range [0, {_MAX_SMOOTHNESS}]"
             raise ValueError(msg)
+        if not 0.0 <= self.specular_probability <= _MAX_PROBABILITY:
+            msg = f"specular_probability must be in [0, {_MAX_PROBABILITY}]"
+            raise ValueError(msg)
 
     def scatter(self, incoming: Ray, intersection: Intersection) -> Scatter | None:
-        """Interpolate between the matte and mirror directions."""
-        mirror = reflect(incoming.direction, intersection.normal).normalized()
-
+        """Reflect off the coating, or scatter matte through it."""
         matte = intersection.normal + random_unit_direction()
         if matte.norm_squared() <= MIN_NORM_SQUARED:
             matte = intersection.normal
+        matte = matte.normalized()
+
+        # Light that misses the coating reaches the pigment and picks up its
+        # color, so smoothness only shapes the bounces that do hit the coating.
+        if self.specular_probability <= random_generator.random():
+            return Scatter(
+                ray=Ray(source=intersection.point, direction=matte),
+                attenuation=self.albedo,
+            )
 
         # Both ends are unit length, so the blend sweeps evenly between them.
-        direction = (
-            self.smoothness * mirror + (1.0 - self.smoothness) * matte.normalized()
-        )
+        mirror = reflect(incoming.direction, intersection.normal).normalized()
+        direction = self.smoothness * mirror + (1.0 - self.smoothness) * matte
         if direction.norm_squared() <= MIN_NORM_SQUARED:
             return None
 
+        coating = self.albedo if self.specular_color is None else self.specular_color
         return Scatter(
             ray=Ray(source=intersection.point, direction=direction),
-            attenuation=self.albedo,
+            attenuation=coating,
         )
 
 
@@ -207,7 +225,9 @@ class Dielectric(Material):
             else refract(direction, intersection.normal, index_ratio)
         )
 
+        # Clear surfaces bend light without dimming it; tinting glass by depth
+        # would need volumetric absorption.
         return Scatter(
             ray=Ray(source=intersection.point, direction=scattered),
-            attenuation=_CLEAR,
+            attenuation=_WHITE,
         )
