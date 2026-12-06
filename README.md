@@ -161,32 +161,6 @@ uv run mypy
 uv run pytest
 ```
 
-The implementation deliberately adapts the C++ design to Python:
-
-- immutable data classes represent vectors and rays;
-- arithmetic operators make the geometry read like its equations;
-- `Shape.intersect` returns `Intersection | None` instead of mutating an output
-  parameter;
-- `Intersection.from_outward_normal` constructs a complete, valid result and
-  orients its normal against the incoming ray;
-- the abstract `Shape` base class leaves room for later geometry types;
-- `Material.scatter` returns a `Scatter | None` rather than filling two output
-  parameters and returning a bool, mirroring `Shape.intersect`;
-- a world is an ordinary sequence of shapes, with the rendering pipeline
-  selecting the nearest intersection;
-- rendering produces a format-independent `FrameBuffer`, which can be encoded
-  as PPM or PNG without coupling file formats to camera geometry;
-- a frozen `RenderSettings` groups the sampling, tracing, and encoding options
-  into one validated value instead of threading each through every call;
-- `constants.py` holds only the values that couple two or more modules, so a
-  change to one cannot silently drift from the other;
-- a frozen `View` carries where the camera sits, what it aims at, how wide it
-  sees, and how far its lens opens, leaving `Camera` to hold only image
-  dimensions and the projection derived from the two;
-- `Camera` owns projection geometry and primary-ray construction, while the
-  rendering module owns image iteration, progress, coloring, and framebuffer
-  construction.
-
 [book]: https://raytracing.github.io/books/RayTracingInOneWeekend.html#surfacenormalsandmultipleobjects/frontfacesversusbackfaces
 [video]: https://www.youtube.com/watch?v=Qz0KTGYJtUk
 [gamma-video]: https://www.youtube.com/watch?v=wFx0d9c8WMs
